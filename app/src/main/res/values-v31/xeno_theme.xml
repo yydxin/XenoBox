@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.XenoBox" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F2F7F3</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/xeno_mark</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#286653</item>
+    </style>
+</resources>

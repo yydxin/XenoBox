@@ -1,0 +1,13 @@
+# 第三方版权与来源
+
+| 组件 | 来源、版权与许可 |
+| --- | --- |
+| NekoBox for Android / SagerNet | 基于 [NekoBox 1.4.2 源码](https://github.com/MatsuriDayo/NekoBoxForAndroid/tree/5768494d8ae3c74a057bb6d46c0f8dc071b0d821)。保留 [nekohasekai 授权声明](docs/UPSTREAM_NOTICE.txt) 与 [贡献者署名](AUTHORS)。GPL-3.0-or-later。 |
+| sing-box | [MatsuriDayo/sing-box 固定提交](https://github.com/MatsuriDayo/sing-box/tree/aed32ee3066cdbc7d471e3e0415c5134088962df)，版权 © nekohasekai 及贡献者。适用 [原授权](https://github.com/MatsuriDayo/sing-box/blob/aed32ee3066cdbc7d471e3e0415c5134088962df/LICENSE)。 |
+| libneko | [MatsuriDayo/libneko 固定提交](https://github.com/MatsuriDayo/libneko/tree/1c47a3af71990a7b2192e03292b4d246c308ef0b)，由原 Go 核心依赖。该固定提交缺少独立许可文件，公开再分发范围需依据权利人的授权。 |
+| gomobile / gobind | [MatsuriDayo gomobile 固定提交](https://github.com/MatsuriDayo/gomobile/tree/17d6af34f6bd6d7e1e428e0c652c8b54a46bda4f) 包含 Go Authors 的 [BSD 三条款许可代码](https://github.com/MatsuriDayo/gomobile/blob/17d6af34f6bd6d7e1e428e0c652c8b54a46bda4f/LICENSE)。 |
+| AndroidX、Compose、Material 3、Room、Palette | [Android Open Source Project](https://github.com/androidx/androidx)，Apache-2.0。 |
+| Coil、OkHttp、Guava、Gson | [Coil Contributors](https://github.com/coil-kt/coil)、[Square](https://github.com/square/okhttp) 与 [Google](https://github.com/google/guava)，Apache-2.0。 |
+| 其余依赖 | 详见 [Gradle](app/build.gradle.kts)、[go.mod](libcore/go.mod) 与 [go.sum](libcore/go.sum)，各组件适用各自的许可证与版权。 |
+
+IP 查询使用 [ipify](https://www.ipify.org/)、[IPWhois](https://ipwhois.io/terms) 和可选 [AbuseIPDB](https://www.abuseipdb.com/legal) 接口，受各服务条款约束。

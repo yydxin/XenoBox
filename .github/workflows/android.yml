@@ -1,0 +1,51 @@
+name: XenoBox Android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.5'
+          cache-dependency-path: libcore/go.sum
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install SDK and NDK
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Build native core
+        env:
+          GOTOOLCHAIN: local
+        run: ./run lib core
+      - name: Compile Kotlin, run unit tests, and assemble Debug APKs
+        run: ./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process :app:compileOssDebugKotlin :app:testOssDebugUnitTest :app:assembleOssDebug :app:assembleOssDebugAndroidTest
+      - name: Upload signed Debug APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: XenoBox-Debug-APK
+          path: app/build/outputs/apk/oss/debug/*.apk
+          if-no-files-found: error
+      - name: Upload local JVM test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: XenoBox-JVM-test-results
+          path: app/build/test-results/testOssDebugUnitTest/*.xml
+          if-no-files-found: ignore

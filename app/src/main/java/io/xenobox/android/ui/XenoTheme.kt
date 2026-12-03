@@ -1,0 +1,154 @@
+package io.xenobox.android.ui
+
+import android.graphics.ColorFilter
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.graphics.drawable.Animatable
+import android.os.Build
+import android.widget.ImageView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.ColorUtils
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil.ImageLoader
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import coil.request.ImageRequest
+import io.xenobox.android.data.AppearanceRepository
+import io.xenobox.android.data.Preferences
+import io.xenobox.android.data.ThemeMode
+
+private val Light = lightColorScheme(
+    primary = Color(0xFF215E4C), onPrimary = Color.White,
+    primaryContainer = Color(0xFFCEECDD), onPrimaryContainer = Color(0xFF112F24),
+    secondary = Color(0xFF456052), secondaryContainer = Color(0xFFD7E8DB),
+    surface = Color(0xFFF5F8F4), background = Color(0xFFF5F8F4),
+    surfaceContainer = Color(0xFFE8EEE8), onSurface = Color(0xFF16231B),
+    onSurfaceVariant = Color(0xFF3F5045), outlineVariant = Color(0xFFC2CEC4)
+)
+
+private val Dark = darkColorScheme(
+    primary = Color(0xFFA7D8BF), onPrimary = Color(0xFF14392B),
+    primaryContainer = Color(0xFF1D4838), onPrimaryContainer = Color(0xFFD0EEDD),
+    secondary = Color(0xFFB8CCBF), secondaryContainer = Color(0xFF31473B),
+    surface = Color(0xFF101713), background = Color(0xFF101713),
+    surfaceContainer = Color(0xFF202C24), onSurface = Color(0xFFE7EFE7),
+    onSurfaceVariant = Color(0xFFC2D0C4), outlineVariant = Color(0xFF47574C)
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun XenoTheme(prefs: Preferences, onBarsChanged: (Boolean) -> Unit, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val dark = when (prefs.theme) {
+        ThemeMode.System -> isSystemInDarkTheme()
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+    }
+    val base = if (dark) Dark else Light
+    val seed = prefs.wallpaperAccent.takeIf { prefs.wallpaperColor && prefs.wallpaper != null }
+    val colors = when {
+        seed != null -> {
+            val hsl = FloatArray(3)
+            ColorUtils.colorToHSL(seed, hsl)
+            val saturation = hsl[1].coerceIn(0.2f, 0.55f)
+            val primary = Color.hsl(hsl[0], saturation, if (dark) 0.76f else 0.27f)
+            val container = Color.hsl(hsl[0], saturation * 0.7f, if (dark) 0.23f else 0.87f)
+            base.copy(
+                primary = primary,
+                onPrimary = if (dark) Color(0xFF101713) else Color.White,
+                primaryContainer = container,
+                onPrimaryContainer = if (dark) Color.White else Color(0xFF101713),
+            )
+        }
+        Build.VERSION.SDK_INT >= 31 && prefs.dynamicColor ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        else -> base
+    }
+    LaunchedEffect(dark) { onBarsChanged(dark) }
+    MaterialExpressiveTheme(colorScheme = colors, content = content)
+}
+
+@Composable
+fun Wallpaper(
+    repository: AppearanceRepository,
+    prefs: Preferences,
+    background: Color,
+    modifier: Modifier = Modifier,
+) {
+    val name = prefs.wallpaper
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val loader = remember(context.applicationContext) {
+        ImageLoader.Builder(context.applicationContext).components {
+            if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
+        }.build()
+    }
+    DisposableEffect(loader) { onDispose { loader.shutdown() } }
+
+    Box(modifier.background(background)) {
+        if (name == null) return@Box
+        val filter = remember(prefs.brightness) {
+            val value = prefs.brightness
+            ColorMatrixColorFilter(ColorMatrix().apply { setScale(value, value, value, 1f) })
+        }
+        key(name, lifecycle) {
+            val target = remember { ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP } }
+            DisposableEffect(target, name, lifecycle) {
+                fun updateAnimation() {
+                    val animation = target.drawable as? Animatable ?: return
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) animation.start()
+                    else animation.stop()
+                }
+                val observer = LifecycleEventObserver { _, _ -> updateAnimation() }
+                lifecycle.addObserver(observer)
+                val request = ImageRequest.Builder(context)
+                    .data(repository.wallpaperFile(name))
+                    .size(1080, 1920)
+                    .target { drawable ->
+                        target.setImageDrawable(drawable)
+                        updateAnimation()
+                    }
+                    .build()
+                val pending = loader.enqueue(request)
+                onDispose {
+                    pending.dispose()
+                    lifecycle.removeObserver(observer)
+                    (target.drawable as? Animatable)?.stop()
+                    target.setImageDrawable(null)
+                }
+            }
+            AndroidView(factory = { target }, modifier = Modifier.fillMaxSize(), update = { image ->
+                image.colorFilter = filter
+                if (Build.VERSION.SDK_INT >= 31) {
+                    val radius = prefs.blur * 32f * image.resources.displayMetrics.density
+                    image.setRenderEffect(
+                        if (radius > 0f) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+                        else null
+                    )
+                }
+            })
+        }
+    }
+}
