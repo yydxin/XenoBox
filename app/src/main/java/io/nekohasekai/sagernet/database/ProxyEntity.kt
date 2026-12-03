@@ -491,6 +491,19 @@ data class ProxyEntity(
         @Query("SELECT * FROM proxy_entities WHERE groupId = :groupId ORDER BY userOrder")
         fun getByGroup(groupId: Long): List<ProxyEntity>
 
+        @Query("SELECT * FROM proxy_entities ORDER BY groupId, userOrder, id")
+        fun observeAll(): kotlinx.coroutines.flow.Flow<List<ProxyEntity>>
+
+        @Query("UPDATE proxy_entities SET tx = 0, rx = 0 WHERE groupId = :groupId")
+        fun clearTraffic(groupId: Long)
+
+        @Query("UPDATE proxy_entities SET status = 0, ping = 0, error = NULL WHERE groupId = :groupId")
+        fun clearTests(groupId: Long)
+
+        @Query("UPDATE proxy_entities SET status = :status, ping = :ping, error = :error WHERE id = :id")
+        fun updateTest(id: Long, status: Int, ping: Int, error: String?)
+
+
         @Query("SELECT * FROM proxy_entities WHERE id in (:proxyIds)")
         fun getEntities(proxyIds: List<Long>): List<ProxyEntity>
 

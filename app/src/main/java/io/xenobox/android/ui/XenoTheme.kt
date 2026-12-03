@@ -1,6 +1,5 @@
 package io.xenobox.android.ui
 
-import android.graphics.ColorFilter
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
@@ -14,11 +13,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -27,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -40,26 +43,29 @@ import io.xenobox.android.data.Preferences
 import io.xenobox.android.data.ThemeMode
 
 private val Light = lightColorScheme(
-    primary = Color(0xFF215E4C), onPrimary = Color.White,
-    primaryContainer = Color(0xFFCEECDD), onPrimaryContainer = Color(0xFF112F24),
-    secondary = Color(0xFF456052), secondaryContainer = Color(0xFFD7E8DB),
-    surface = Color(0xFFF5F8F4), background = Color(0xFFF5F8F4),
-    surfaceContainer = Color(0xFFE8EEE8), onSurface = Color(0xFF16231B),
-    onSurfaceVariant = Color(0xFF3F5045), outlineVariant = Color(0xFFC2CEC4)
+    primary = Color(0xFF455E9A), onPrimary = Color.White,
+    primaryContainer = Color(0xFFD6E1FF), onPrimaryContainer = Color(0xFF20345E),
+    surface = Color(0xFFE5E9F3), background = Color(0xFFF5F6FC),
+    surfaceContainer = Color(0xFFE0E5F0), onSurface = Color(0xFF191C24),
+    onBackground = Color(0xFF191C24), onSurfaceVariant = Color(0xFF454B5A),
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFFA7D8BF), onPrimary = Color(0xFF14392B),
-    primaryContainer = Color(0xFF1D4838), onPrimaryContainer = Color(0xFFD0EEDD),
-    secondary = Color(0xFFB8CCBF), secondaryContainer = Color(0xFF31473B),
-    surface = Color(0xFF101713), background = Color(0xFF101713),
-    surfaceContainer = Color(0xFF202C24), onSurface = Color(0xFFE7EFE7),
-    onSurfaceVariant = Color(0xFFC2D0C4), outlineVariant = Color(0xFF47574C)
+    primary = Color(0xFFB3C6FF), onPrimary = Color(0xFF20345E),
+    primaryContainer = Color(0xFF343E58), onPrimaryContainer = Color(0xFFE3E5ED),
+    surface = Color(0xFF222631), background = Color(0xFF13151B),
+    surfaceContainer = Color(0xFF292E38), onSurface = Color(0xFFE3E5ED),
+    onBackground = Color(0xFFE3E5ED), onSurfaceVariant = Color(0xFFC0C5D2),
+)
+
+private val ContinuousShapes = Shapes(
+    extraSmall = ContinuousCorners(10.dp), small = ContinuousCorners(14.dp),
+    medium = ContinuousCorners(22.dp), large = ContinuousCorners(28.dp), extraLarge = ContinuousCorners(32.dp),
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun XenoTheme(prefs: Preferences, onBarsChanged: (Boolean) -> Unit, content: @Composable () -> Unit) {
+fun XenoTheme(prefs: Preferences, onBarsChanged: (Boolean) -> Unit, manualColor: Int? = null, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dark = when (prefs.theme) {
         ThemeMode.System -> isSystemInDarkTheme()
@@ -67,7 +73,7 @@ fun XenoTheme(prefs: Preferences, onBarsChanged: (Boolean) -> Unit, content: @Co
         ThemeMode.Dark -> true
     }
     val base = if (dark) Dark else Light
-    val seed = prefs.wallpaperAccent.takeIf { prefs.wallpaperColor && prefs.wallpaper != null }
+    val seed = prefs.wallpaperAccent.takeIf { prefs.wallpaperColor && prefs.wallpaper != null } ?: manualColor
     val colors = when {
         seed != null -> {
             val hsl = FloatArray(3)
@@ -87,7 +93,9 @@ fun XenoTheme(prefs: Preferences, onBarsChanged: (Boolean) -> Unit, content: @Co
         else -> base
     }
     LaunchedEffect(dark) { onBarsChanged(dark) }
-    MaterialExpressiveTheme(colorScheme = colors, content = content)
+    MaterialExpressiveTheme(colorScheme = colors, shapes = ContinuousShapes) {
+        CompositionLocalProvider(LocalContentColor provides colors.onBackground, content = content)
+    }
 }
 
 @Composable

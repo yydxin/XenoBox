@@ -130,20 +130,21 @@ abstract class GroupUpdater {
             }
         }
 
-        suspend fun executeUpdate(proxyGroup: ProxyGroup, byUser: Boolean): Boolean {
+        suspend fun executeUpdate(
+            proxyGroup: ProxyGroup, byUser: Boolean, interaction: GroupManager.Interface? = GroupManager.userInterface
+        ): Boolean {
             return coroutineScope {
                 if (!updating.add(proxyGroup.id)) cancel()
                 GroupManager.postReload(proxyGroup.id)
 
                 val subscription = proxyGroup.subscription!!
                 val connected = DataStore.serviceState.connected
-                val userInterface = GroupManager.userInterface
+                val userInterface = interaction
 
                 if (byUser && (subscription.link?.startsWith("http://") == true || subscription.updateWhenConnectedOnly) && !connected) {
                     if (userInterface == null || !userInterface.confirm(app.getString(R.string.update_subscription_warning))) {
                         finishUpdate(proxyGroup)
-                        cancel()
-                        return@coroutineScope true
+                        return@coroutineScope false
                     }
                 }
 

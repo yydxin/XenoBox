@@ -74,6 +74,12 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
 
     fun stop() = SagerNet.stopService()
 
+    suspend fun testConnection(): Int = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val boundService = checkNotNull(connection.service)
+        check(status.value.state.connected)
+        boundService.urlTest()
+    }
+
     fun showIssue(message: String) {
         mutable.value = mutable.value.copy(issue = message)
     }

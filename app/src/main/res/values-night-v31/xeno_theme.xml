@@ -1,7 +1,7 @@
 <resources>
     <style name="Theme.XenoBox" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#101512</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/xeno_mark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
         <item name="android:colorAccent">#A1D5BF</item>
     </style>
 </resources>

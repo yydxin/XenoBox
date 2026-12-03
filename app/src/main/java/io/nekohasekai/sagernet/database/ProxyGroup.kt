@@ -94,6 +94,9 @@ data class ProxyGroup(
         @Query("SELECT * FROM proxy_groups ORDER BY userOrder")
         fun allGroups(): List<ProxyGroup>
 
+        @Query("SELECT * FROM proxy_groups ORDER BY userOrder, id")
+        fun observeAll(): kotlinx.coroutines.flow.Flow<List<ProxyGroup>>
+
         @Query("SELECT * FROM proxy_groups WHERE type = ${GroupType.SUBSCRIPTION}")
         fun subscriptions(): List<ProxyGroup>
 

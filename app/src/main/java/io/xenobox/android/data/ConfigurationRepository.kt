@@ -1,0 +1,285 @@
+package io.xenobox.android.data
+
+import android.net.Uri
+import android.os.SystemClock
+import io.nekohasekai.sagernet.GroupOrder
+import io.nekohasekai.sagernet.GroupType
+import io.nekohasekai.sagernet.SagerNet
+import io.nekohasekai.sagernet.bg.proto.UrlTest
+import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.GroupManager
+import io.nekohasekai.sagernet.database.ProfileManager
+import io.nekohasekai.sagernet.database.ProxyEntity
+import io.nekohasekai.sagernet.database.ProxyGroup
+import io.nekohasekai.sagernet.database.SagerDatabase
+import io.nekohasekai.sagernet.database.SubscriptionBean
+import io.nekohasekai.sagernet.fmt.AbstractBean
+import io.nekohasekai.sagernet.fmt.KryoConverters
+import io.nekohasekai.sagernet.fmt.toUniversalLink
+import io.nekohasekai.sagernet.group.GroupUpdater
+import io.nekohasekai.sagernet.group.RawUpdater
+import io.nekohasekai.sagernet.ktx.SubscriptionFoundException
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
+import moe.matsuri.nb4a.Protocols
+import moe.matsuri.nb4a.utils.Util
+
+data class ConfigurationNode(
+    val id: Long,
+    val groupId: Long,
+    val name: String,
+    val type: String,
+    val status: Int,
+    val delay: Int?,
+)
+
+data class ConfigurationGroup(
+    val id: Long,
+    val name: String,
+    val order: Int,
+    val quota: SubscriptionQuota?,
+    val nodes: List<ConfigurationNode>,
+    val defaultGroup: Boolean,
+)
+
+sealed interface ConfigImport {
+    data class Profiles(val beans: List<AbstractBean>) : ConfigImport
+    data class Subscription(val group: ProxyGroup) : ConfigImport
+}
+
+enum class Removal { Clear, Duplicate, Failed }
+
+class ConfigurationRepository(private val preferences: V2Preferences) {
+    private val groups get() = SagerDatabase.groupDao
+    private val profiles get() = SagerDatabase.proxyDao
+    private val database get() = SagerDatabase.instance
+
+    fun observe() = combine(groups.observeAll(), profiles.observeAll(), preferences.aliases) { allGroups, allProfiles, aliases ->
+        val profilesByGroup = allProfiles.groupBy { it.groupId }
+        allGroups.map { group ->
+            val nodes = profilesByGroup[group.id].orEmpty().mapNotNull { entity ->
+                runCatching {
+                    ConfigurationNode(entity.id, group.id, aliases[entity.id] ?: entity.displayName(),
+                        entity.displayType(), entity.status, entity.ping.takeIf { entity.status == 1 })
+                }.getOrNull()
+            }
+            val sorted = when (group.order) {
+                GroupOrder.BY_NAME -> nodes.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+                GroupOrder.BY_DELAY -> nodes.sortedBy { it.delay ?: Int.MAX_VALUE }
+                else -> nodes
+            }
+            ConfigurationGroup(group.id, group.displayName(), group.order,
+                group.subscription?.let { SubscriptionQuota.fromHeader(it.subscriptionUserinfo) }, sorted, group.ungrouped)
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun initialGroup() = DataStore.currentGroup().id
+    fun selectedProfile() = DataStore.selectedProxy
+    fun selectGroup(id: Long) { requireNotNull(groups.getById(id)); DataStore.selectedGroup = id }
+    fun selectProfile(id: Long) { requireNotNull(profiles.getById(id)); DataStore.selectedProxy = id }
+
+    suspend fun parse(text: String, filename: String = ""): ConfigImport {
+        require(text.isNotBlank() && text.length <= 512_000)
+        return try {
+            if (text.startsWith("sn://subscription?") || text.startsWith("clash://install-config?")) {
+                ConfigImport.Subscription(subscriptionLink(Uri.parse(text)))
+            } else {
+                ConfigImport.Profiles(RawUpdater.parseRaw(text, filename).orEmpty())
+            }
+        } catch (e: SubscriptionFoundException) {
+            ConfigImport.Subscription(subscriptionLink(Uri.parse(e.link)))
+        }
+    }
+
+    private fun subscriptionLink(uri: Uri): ProxyGroup {
+        val link = uri.getQueryParameter("url").orEmpty()
+        val group = if (link.isNotBlank()) {
+            ProxyGroup(type = GroupType.SUBSCRIPTION, name = uri.getQueryParameter("name"),
+                subscription = SubscriptionBean().apply { this.link = link })
+        } else {
+            val encoded = requireNotNull(uri.encodedQuery)
+            require(encoded.length <= 64_000)
+            KryoConverters.deserialize(
+                ProxyGroup().apply { export = true }, Util.zlibDecompress(Util.b64Decode(encoded))
+            ).apply { export = false }
+        }
+        require(group.type == GroupType.SUBSCRIPTION && group.subscription?.link?.let(::validSubscription) == true)
+        if (group.name.isNullOrBlank()) group.name = "Subscription #${System.currentTimeMillis()}"
+        return group
+    }
+
+    private fun validSubscription(url: String): Boolean {
+        val address = Uri.parse(url)
+        return address.scheme in listOf("http", "https") && address.host?.isNotBlank() == true
+    }
+
+    suspend fun addProfiles(beans: List<AbstractBean>): Long {
+        val target = DataStore.selectedGroupForImport()
+        for (bean in beans) {
+            val profile = ProfileManager.createProfile(target, bean)
+            if (DataStore.selectedProxy == 0L) selectProfile(profile.id)
+        }
+        return target
+    }
+
+    fun subscription(id: Long): SubscriptionEdit? = groups.getById(id)?.subscription?.let {
+        SubscriptionEdit(it.link.orEmpty(), it.autoUpdate == true, it.autoUpdateDelay ?: 1440)
+    }
+
+    suspend fun saveGroup(id: Long?, name: String, url: String, autoUpdate: Boolean, delay: Int): Long {
+        require(name.isNotBlank() && name.length <= 100)
+        val group = id?.let { requireNotNull(groups.getById(it)) } ?: ProxyGroup()
+        group.name = name
+        if (url.isNotBlank()) {
+            require(validSubscription(url))
+            require(delay >= 15)
+            group.type = GroupType.SUBSCRIPTION
+            val subscription = group.subscription ?: SubscriptionBean()
+            if (subscription.link != url) subscription.subscriptionUserinfo = null
+            subscription.link = url
+            subscription.autoUpdate = autoUpdate
+            subscription.autoUpdateDelay = delay
+            group.subscription = subscription
+        } else {
+            require(group.subscription == null)
+        }
+        if (id == null) GroupManager.createGroup(group) else GroupManager.updateGroup(group)
+        return group.id
+    }
+
+    suspend fun importSubscription(group: ProxyGroup): Long = GroupManager.createGroup(group).id
+
+    suspend fun renameGroup(id: Long, name: String) {
+        require(name.isNotBlank())
+        val group = requireNotNull(groups.getById(id))
+        group.name = name
+        GroupManager.updateGroup(group)
+    }
+
+    suspend fun renameProfile(id: Long, name: String) {
+        require(name.length <= 120)
+        requireNotNull(profiles.getById(id))
+        preferences.setAlias(id, name)
+    }
+
+    suspend fun updateSubscription(id: Long, approveDirect: Boolean): Boolean {
+        val group = requireNotNull(groups.getById(id))
+        require(group.subscription != null)
+        val confirmed = object : GroupManager.Interface {
+            override suspend fun confirm(message: String) = approveDirect
+            override suspend fun alert(message: String) = Unit
+            override suspend fun onUpdateSuccess(group: ProxyGroup, changed: Int, added: List<String>,
+                updated: Map<String, String>, deleted: List<String>, duplicate: List<String>, byUser: Boolean) = Unit
+            override suspend fun onUpdateFailure(group: ProxyGroup, message: String) = Unit
+        }
+        return GroupUpdater.executeUpdate(group, true, confirmed)
+    }
+
+    fun shareSubscription(id: Long): String = requireNotNull(groups.getById(id)).also {
+        require(it.subscription != null)
+    }.toUniversalLink()
+
+    fun exportNodes(id: Long): String = profiles.getByGroup(id)
+        .filter { it.haveStandardLink() }
+        .joinToString("\n") { it.toStdLink(compact = true) }
+
+    suspend fun deleteGroup(id: Long) {
+        require(requireNotNull(groups.getById(id)).ungrouped.not())
+        erase(id, Removal.Clear)
+        GroupManager.deleteGroup(id)
+        if (DataStore.selectedGroup == id) DataStore.selectedGroup = 0L
+    }
+
+    suspend fun deleteProfile(id: Long) {
+        val profile = requireNotNull(profiles.getById(id))
+        ProfileManager.deleteProfile(profile.groupId, id)
+        preferences.setAlias(id, "")
+    }
+
+    suspend fun setOrder(id: Long, order: Int) {
+        require(order in GroupOrder.ORIGIN..GroupOrder.BY_DELAY)
+        val group = requireNotNull(groups.getById(id))
+        GroupManager.updateGroup(group.copy(order = order))
+    }
+
+    fun clearTraffic(id: Long) = profiles.clearTraffic(id)
+    fun clearTests(id: Long) = profiles.clearTests(id)
+
+    fun removalCount(id: Long, removal: Removal): Int = removals(id, removal).size
+
+    suspend fun erase(id: Long, removal: Removal): Int {
+        val candidates = removals(id, removal)
+        val ids = candidates.map { it.id }
+        database.runInTransaction {
+            if (ids.isNotEmpty()) for (candidate in ids) profiles.deleteById(candidate)
+        }
+        if (DataStore.selectedProxy in ids) DataStore.selectedProxy = 0L
+        for (candidate in ids) preferences.setAlias(candidate, "")
+        GroupManager.postReload(id)
+        return ids.size
+    }
+
+    private fun removals(id: Long, removal: Removal): List<ProxyEntity> {
+        val list = profiles.getByGroup(id)
+        return when (removal) {
+            Removal.Clear -> list
+            Removal.Failed -> list.filter { it.status != 0 && it.status != 1 }
+            Removal.Duplicate -> {
+                val found = HashSet<Protocols.Deduplication>()
+                list.sortedBy { it.id != DataStore.selectedProxy }
+                    .filter { !found.add(Protocols.Deduplication(it.requireBean(), it.displayType())) }
+            }
+        }
+    }
+
+    suspend fun testGroup(groupId: Long, url: Boolean, progress: (Int, Int) -> Unit) = coroutineScope {
+        val list = profiles.getByGroup(groupId).filter { url || it.requireBean().canTCPing() }
+        val next = AtomicInteger()
+        val completed = AtomicInteger()
+        progress(0, list.size)
+        List(minOf(list.size, DataStore.connectionTestConcurrent.coerceIn(1, 12))) {
+            async(Dispatchers.IO) {
+                val tester = UrlTest()
+                while (true) {
+                    ensureActive()
+                    val item = list.getOrNull(next.getAndIncrement()) ?: break
+                    val result = try {
+                        Triple(1, if (url) tester.doTest(item) else tcpDelay(item.requireBean()), null)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: SocketTimeoutException) {
+                        Triple(2, 0, "连接超时")
+                    } catch (_: Exception) {
+                        Triple(3, 0, "连接失败")
+                    }
+                    ensureActive()
+                    profiles.updateTest(item.id, result.first, result.second, result.third)
+                    progress(completed.incrementAndGet(), list.size)
+                }
+            }
+        }.awaitAll()
+        list.size
+    }
+
+    private fun tcpDelay(bean: AbstractBean): Int {
+        val network = SagerNet.underlyingNetwork
+        val address = network?.getAllByName(bean.serverAddress)?.firstOrNull()
+        val target = address?.let { InetSocketAddress(it, bean.serverPort) }
+            ?: InetSocketAddress(bean.serverAddress, bean.serverPort)
+        val start = SystemClock.elapsedRealtime()
+        (network?.socketFactory?.createSocket() ?: Socket()).use { it.connect(target, 3_000) }
+        return (SystemClock.elapsedRealtime() - start).toInt()
+    }
+}
+
+data class SubscriptionEdit(val link: String, val autoUpdate: Boolean, val minutes: Int)
