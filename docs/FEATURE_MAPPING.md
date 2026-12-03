@@ -31,3 +31,26 @@
 | 关于、贡献者、许可证 | 上游 `AUTHORS`、`LICENSE`、V1 关于页 | 设置 → 关于 | 保留原图标和署名；显示实际版本 | 源码 |
 
 迁移余项和设备验收范围见 [已知问题](KNOWN_ISSUES.md)。
+
+## 高级配置的原始设置键
+
+这些项目继续使用 `global_preferences.xml` 的键及选项。用户现有的配置值由原 Room 偏好库读取。
+
+| 选项 | 原设置键 | V2 路径及实现 | 状态 |
+| --- | --- | --- | --- |
+| 开机连接、服务模式、TUN 实现、MTU | `isAutoConnect`、`serviceMode`、`tunImplementation`、`mtu` | 高级配置 → 通用；由原启动接收器和核心读取 | 未测 |
+| 通知速率、配置流量、直连速率、通知分组 | `speedInterval`、`profileTrafficStatistics`、`showDirectSpeed`、`showGroupInNotification` | 高级配置 → 通用；沿用原计量和通知偏好 | 未测 |
+| 附加连接信息、计费网络、唤醒锁 | `alwaysShowAddress`、`meteredNetwork`、`acquireWakeLock` | 高级配置 → 通用；连接或通知读取已有配置 | 未测 |
+| 日志级别、全局 JSON | `logLevel`、`globalCustomConfig` | 高级配置 → 通用；保存日志级别与核心 JSON 选项 | 未测；原长按编辑日志缓冲大小尚未迁移 |
+| 分应用路由 | `proxyApps`、`bypass`、`individual` | 智能应用管理；VPN 构建应用列表 | 未测 |
+| 绕过局域网、流量嗅探、解析目标及 IPv6 | `bypassLan`、`bypassLanInCore`、`trafficSniffing`、`resolveDestination`、`ipv6Mode` | 高级配置 → 路由；复用核心路由设置 | 未测 |
+| 规则提供方 | `rulesProvider` | 高级配置 → 路由；规则资产页按实际来源更新 | 未测 |
+| 远程、直连 DNS 与地址策略 | `remoteDns`、`directDns`、`domain_strategy_for_remote`、`domain_strategy_for_direct`、`domain_strategy_for_server` | 高级配置 → DNS | 未测 |
+| DNS 路由、FakeDNS | `enableDnsRouting`、`enableFakeDns` | 高级配置 → DNS | 未测 |
+| 混合端口、系统代理、局域网访问 | `mixedPort`、`appendHttpProxy`、`allowAccess` | 高级配置 → 入站 | 未测 |
+| 测试地址、Clash API | `connectionTestURL`、`enableClashAPI` | 高级配置 → 其他；连接测试与本机活动连接 | 未测 |
+| 网络变化及唤醒时重置连接 | `networkChangeResetConnections`、`wakeResetConnections` | 高级配置 → 其他；沿用上游系统事件处理 | 未测 |
+| TLS 和证书验证选项 | `globalAllowInsecure`、`allowInsecureOnRequest`、`appTLSVersion` | 高级配置 → 其他 | 未测 |
+| 原主题及导航样式 | `appTheme`、`nightTheme`、`showBottomBar` | 外观与主题采用 V1/V2 偏好；悬浮底部导航为新版固定结构 | 模拟器通过主题切换 |
+
+手动输入和节点参数编辑覆盖 SOCKS、HTTP、Shadowsocks、VMess、VLESS、Trojan、Trojan-Go、Mieru、Naïve、Hysteria、TUIC、SSH、WireGuard、ShadowTLS、AnyTLS、自定义配置及链式代理。各协议专有选项界面的对等性和服务器连通性仍需验收。

@@ -21,6 +21,7 @@ IP 检测由用户主动触发。ipify 返回公网 IPv4 和 IPv6，IPWhois 读�
 - [原版功能迁移对照](docs/FEATURE_MAPPING.md)
 - [本地构建与 GitHub Actions](docs/BUILD.md)
 - [测试报告](docs/TEST_REPORT.md)
+- [Android 14 模拟器截图](docs/screenshots/README.md)
 - [已知问题](docs/KNOWN_ISSUES.md)
 - [更新记录](CHANGELOG.md)
 
