@@ -34,7 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.isActive as scopeIsActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -120,7 +120,7 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (poll?.isActive == true) return
         poll = viewModelScope.launch {
-            while (isActive) {
+            while (scopeIsActive) {
                 mutableDevice.value = network.deviceNetwork()
                 perform("无法读取流量历史。") { mutableUsage.value = io { history.read() } }
                 delay(5_000)

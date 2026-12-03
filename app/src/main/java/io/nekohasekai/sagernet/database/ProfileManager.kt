@@ -167,6 +167,15 @@ object ProfileManager {
         ruleIterator { onUpdated(rule) }
     }
 
+    fun swapRules(firstId: Long, secondId: Long) {
+        SagerDatabase.instance.runInTransaction {
+            val rules = SagerDatabase.rulesDao
+            val first = checkNotNull(rules.getById(firstId))
+            val second = checkNotNull(rules.getById(secondId))
+            rules.updateRules(listOf(first.copy(userOrder = second.userOrder), second.copy(userOrder = first.userOrder)))
+        }
+    }
+
     suspend fun deleteRule(ruleId: Long) {
         SagerDatabase.rulesDao.deleteById(ruleId)
         ruleIterator { onRemoved(ruleId) }

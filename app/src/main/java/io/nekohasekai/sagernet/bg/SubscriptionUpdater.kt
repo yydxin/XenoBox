@@ -1,6 +1,10 @@
 package io.nekohasekai.sagernet.bg
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.CoroutineWorker
@@ -75,18 +79,26 @@ object SubscriptionUpdater {
             if (subscriptions.isNotEmpty()) for (profile in subscriptions) {
                 val subscription = profile.subscription!!
 
-                if (((System.currentTimeMillis() / 1000).toInt() - subscription.lastUpdated) < subscription.autoUpdateDelay * 60) {
-                    Logs.d("work: not updating " + profile.displayName())
+                if (((System.currentTimeMillis() / 1000).toInt() - subscription.lastUpdated) < subscription.autoUpdateDelay * 60L) {
+                    Logs.d("Subscription update is not due")
                     continue
                 }
-                Logs.d("work: updating " + profile.displayName())
+                Logs.d("Subscription update started")
 
                 notification.setContentText(
                     applicationContext.getString(
                         R.string.subscription_update_message, profile.displayName()
                     )
                 )
-                nm.notify(2, notification.build())
+                if (Build.VERSION.SDK_INT < 33 ||
+                    ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    try {
+                        nm.notify(2, notification.build())
+                    } catch (_: SecurityException) {
+                        // The user can revoke notification permission while this worker is running.
+                    }
+                }
 
                 GroupUpdater.executeUpdate(profile, false)
             }

@@ -141,7 +141,13 @@ class XenoActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (model.appearance.state.value.capsule && Settings.canDrawOverlays(this)) startCapsule()
+        if (model.appearance.state.value.capsule) {
+            if (Settings.canDrawOverlays(this)) startCapsule()
+            else {
+                model.appearance.update { it.copy(capsule = false) }
+                stopService(Intent(this, CapsuleService::class.java))
+            }
+        }
     }
 
     override fun onStop() {

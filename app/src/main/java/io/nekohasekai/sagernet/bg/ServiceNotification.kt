@@ -1,5 +1,8 @@
 package io.nekohasekai.sagernet.bg
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -200,7 +203,16 @@ class ServiceNotification(
     }
 
     private suspend fun update() = useBuilder {
-        NotificationManagerCompat.from(service as Service).notify(notificationId, it.build())
+        val context = service as Service
+        if (Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) {
+            try {
+                NotificationManagerCompat.from(context).notify(notificationId, it.build())
+            } catch (_: SecurityException) {
+                // The existing foreground service can continue when notification permission is revoked.
+            }
+        }
     }
 
     fun destroy() {

@@ -10,8 +10,8 @@
         android:protectionLevel="signature" />
 
     <uses-permission android:name="${applicationId}.SERVICE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" tools:ignore="ScopedStorage" />
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
@@ -55,7 +55,7 @@
     <application
         android:name="io.nekohasekai.sagernet.SagerNet"
         android:allowBackup="false"
-        android:autoRevokePermissions="allowed"
+        android:dataExtractionRules="@xml/xeno_data_extraction"
         android:banner="@mipmap/ic_launcher"
         android:enableOnBackInvokedCallback="true"
         android:hardwareAccelerated="true"

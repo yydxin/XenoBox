@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.bg
 
+import androidx.core.content.ContextCompat
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -342,22 +343,9 @@ class BaseService {
                     }
                     addAction(Action.RESET_UPSTREAM_CONNECTIONS)
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    registerReceiver(
-                        data.receiver,
-                        filter,
-                        "$packageName.SERVICE",
-                        null,
-                        Context.RECEIVER_EXPORTED
-                    )
-                } else {
-                    registerReceiver(
-                        data.receiver,
-                        filter,
-                        "$packageName.SERVICE",
-                        null
-                    )
-                }
+                ContextCompat.registerReceiver(
+                    this, data.receiver, filter, "$packageName.SERVICE", null, ContextCompat.RECEIVER_EXPORTED
+                )
                 data.closeReceiverRegistered = true
             }
 

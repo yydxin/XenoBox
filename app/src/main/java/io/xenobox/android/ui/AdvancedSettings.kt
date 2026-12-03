@@ -29,6 +29,7 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProfileManager
 import io.nekohasekai.sagernet.database.RuleEntity
+import io.nekohasekai.sagernet.database.SagerDatabase
 import io.xenobox.android.XenoViewModel
 import io.xenobox.android.data.ConfigurationGroup
 import io.xenobox.android.data.ConfigurationNode
@@ -295,6 +296,8 @@ private fun RuleSettings(model: XenoViewModel, opacity: Float, back: () -> Unit,
     val groups by model.groups.collectAsStateWithLifecycle()
     var editor by remember { mutableStateOf<RuleEntity?>(null) }
     var deletion by remember { mutableStateOf<RuleEntity?>(null) }
+    var reset by remember { mutableStateOf(false) }
+
     fun update(action: suspend () -> Unit) {
         scope.launch {
             try {
@@ -311,7 +314,8 @@ private fun RuleSettings(model: XenoViewModel, opacity: Float, back: () -> Unit,
     ActionRow("路由规则", "返回高级配置", opacity, action = back)
     ActionRow("规则资产", "导入或更新规则数据库", opacity, action = assets)
     ActionRow("添加路由规则", null, opacity) { editor = RuleEntity(enabled = true) }
-    rules.forEach { rule ->
+    ActionRow("恢复默认路由规则", "替换现有路由规则", opacity) { reset = true }
+    rules.forEachIndexed { index, rule ->
         Panel(opacity) {
             SettingSwitch(rule.displayName(), rule.mkSummary().takeIf { it.isNotBlank() }, rule.enabled) {
                 update { ProfileManager.updateRule(rule.copy(enabled = it)) }
@@ -320,6 +324,21 @@ private fun RuleSettings(model: XenoViewModel, opacity: Float, back: () -> Unit,
                 TextButton(shape = ContinuousCorners(18.dp), onClick = { editor = rule }) { Text("编辑") }
                 TextButton(shape = ContinuousCorners(18.dp), onClick = { deletion = rule }) { Text("删除") }
             }
+            Row {
+                fun move(offset: Int) {
+                    val adjacent = rules[index + offset]
+                    update { ProfileManager.swapRules(rule.id, adjacent.id) }
+                }
+                TextButton(shape = ContinuousCorners(18.dp), onClick = { move(-1) }, enabled = index > 0) { Text("上移") }
+                TextButton(shape = ContinuousCorners(18.dp), onClick = { move(1) }, enabled = index < rules.lastIndex) { Text("下移") }
+            }
+        }
+    }
+    if (reset) Confirm("恢复默认路由规则", "将删除本地路由规则并重新生成上游默认规则。", { reset = false }) {
+        update {
+            SagerDatabase.rulesDao.reset()
+            DataStore.rulesFirstCreate = false
+            ProfileManager.getRules()
         }
     }
     editor?.let { rule ->
