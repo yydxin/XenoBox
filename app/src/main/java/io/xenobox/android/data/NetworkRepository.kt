@@ -84,7 +84,11 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
 
     override fun stateChanged(state: BaseService.State, profileName: String?, msg: String?) {
         val previous = mutable.value
-        val issue = if (msg != null) "连接结束。请检查当前配置和网络后重试。" else previous.issue
+        val issue = when {
+            msg != null -> "连接失败。请检查当前配置和网络后重试。"
+            state.connected -> null
+            else -> previous.issue
+        }
         if (state.connected) {
             mutable.value = previous.copy(
                 state = state, profile = profileName, connectedAt = connectedAt(), issue = issue,
@@ -109,7 +113,9 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
     }
 
     override fun onServiceDisconnected() {
-        mutable.value = ConnectionStatus()
+        val previous = mutable.value
+        val issue = previous.issue ?: if (previous.state.canStop) "网络服务意外断开。请重试连接。" else null
+        mutable.value = ConnectionStatus(issue = issue)
     }
 
     override fun cbSpeedUpdate(stats: SpeedDisplayData) {

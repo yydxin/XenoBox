@@ -18,6 +18,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.ui.MainActivity
 import io.xenobox.android.capsule.CapsuleService
 import io.xenobox.android.ui.XenoApp
@@ -88,6 +89,7 @@ class XenoActivity : ComponentActivity() {
 
     private fun toggleConnection() {
         val state = model.network.status.value.state
+        if (state == BaseService.State.Stopping) return
         model.network.clearIssue()
         if (state.canStop) {
             model.network.stop()

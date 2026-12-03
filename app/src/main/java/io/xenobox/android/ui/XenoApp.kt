@@ -32,8 +32,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -226,7 +228,6 @@ private fun Supporting(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HomePage(
     status: ConnectionStatus,
@@ -258,15 +259,15 @@ private fun HomePage(
             AnimatedContent(status.label, label = "连接状态") { label ->
                 Text(label, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
             }
-            status.issue?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodyMedium) }
-            Button(
-                onClick = toggle,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
-                shapes = ButtonDefaults.shapes(),
-                enabled = status.state != BaseService.State.Stopping,
-            ) {
-                Text(if (status.state.canStop) "断开连接" else "启动连接", style = MaterialTheme.typography.titleMedium)
+            status.issue?.let { issue ->
+                Text(
+                    issue,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = colors.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
+            ConnectionButton(status = status, onClick = toggle)
         }
     }
     ActionRow("IP 质量检测", "查看公网地址、网络归属与信誉数据", opacity, ip)
