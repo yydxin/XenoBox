@@ -14,6 +14,7 @@ import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.database.SubscriptionBean
 import io.nekohasekai.sagernet.fmt.AbstractBean
+import io.nekohasekai.sagernet.fmt.internal.ChainBean
 import io.nekohasekai.sagernet.fmt.KryoConverters
 import io.nekohasekai.sagernet.fmt.toUniversalLink
 import io.nekohasekai.sagernet.group.GroupUpdater
@@ -50,6 +51,9 @@ data class ConfigurationGroup(
     val quota: SubscriptionQuota?,
     val nodes: List<ConfigurationNode>,
     val defaultGroup: Boolean,
+    val selector: Boolean,
+    val frontProxy: Long,
+    val landingProxy: Long,
 )
 
 sealed interface ConfigImport {
@@ -79,7 +83,8 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
                 else -> nodes
             }
             ConfigurationGroup(group.id, group.displayName(), group.order,
-                group.subscription?.let { SubscriptionQuota.fromHeader(it.subscriptionUserinfo) }, sorted, group.ungrouped)
+                group.subscription?.let { SubscriptionQuota.fromHeader(it.subscriptionUserinfo) }, sorted, group.ungrouped,
+                group.isSelector, group.frontProxy, group.landingProxy)
         }
     }.flowOn(Dispatchers.IO)
 
@@ -133,22 +138,33 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
     }
 
     fun subscription(id: Long): SubscriptionEdit? = groups.getById(id)?.subscription?.let {
-        SubscriptionEdit(it.link.orEmpty(), it.autoUpdate == true, it.autoUpdateDelay ?: 1440)
+        SubscriptionEdit(it.link.orEmpty(), it.autoUpdate == true, it.autoUpdateDelay ?: 1440,
+            it.forceResolve == true, it.deduplication == true, it.updateWhenConnectedOnly == true, it.customUserAgent.orEmpty())
     }
 
-    suspend fun saveGroup(id: Long?, name: String, url: String, autoUpdate: Boolean, delay: Int): Long {
+    suspend fun saveGroup(id: Long?, name: String, edit: GroupEdit): Long {
         require(name.isNotBlank() && name.length <= 100)
         val group = id?.let { requireNotNull(groups.getById(it)) } ?: ProxyGroup()
         group.name = name
+        group.isSelector = edit.selector
+        group.frontProxy = edit.frontProxy
+        group.landingProxy = edit.landingProxy
+        val settings = edit.subscription
+        val url = settings.link.trim()
         if (url.isNotBlank()) {
-            require(validSubscription(url))
-            require(delay >= 15)
+            require(!group.ungrouped)
+            require(validSubscription(url) || group.subscription?.link == url && url.startsWith("content://"))
+            require(settings.minutes >= 15)
             group.type = GroupType.SUBSCRIPTION
             val subscription = group.subscription ?: SubscriptionBean()
             if (subscription.link != url) subscription.subscriptionUserinfo = null
             subscription.link = url
-            subscription.autoUpdate = autoUpdate
-            subscription.autoUpdateDelay = delay
+            subscription.autoUpdate = settings.autoUpdate
+            subscription.autoUpdateDelay = settings.minutes
+            subscription.forceResolve = settings.forceResolve
+            subscription.deduplication = settings.deduplicate
+            subscription.updateWhenConnectedOnly = settings.onlyWhenConnected
+            subscription.customUserAgent = settings.userAgent
             group.subscription = subscription
         } else {
             require(group.subscription == null)
@@ -164,6 +180,33 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
         val group = requireNotNull(groups.getById(id))
         group.name = name
         GroupManager.updateGroup(group)
+    }
+
+    fun editor(id: Long): NodeEditor? {
+        val bean = profiles.getById(id)?.requireBean() ?: return null
+        val protocol = ManualProtocol.of(bean) ?: return null
+        return NodeEditor(protocol, protocol.form(bean), (bean as? ChainBean)?.proxies.orEmpty())
+    }
+
+    suspend fun saveNode(id: Long, values: Map<String, String>, chain: List<Long>) {
+        val entity = requireNotNull(profiles.getById(id))
+        val bean = entity.requireBean()
+        val protocol = requireNotNull(ManualProtocol.of(bean))
+        if (bean is ChainBean) {
+            val seen = hashSetOf(id)
+            fun visit(child: Long) {
+                require(seen.add(child))
+                val linked = requireNotNull(profiles.getById(child)).requireBean()
+                if (linked is ChainBean) linked.proxies.orEmpty().forEach(::visit)
+                seen.remove(child)
+            }
+            chain.forEach(::visit)
+        }
+        entity.putBean(protocol.make(values, chain, bean))
+        entity.ping = 0
+        entity.status = 0
+        entity.error = null
+        ProfileManager.updateProfile(entity)
     }
 
     suspend fun renameProfile(id: Long, name: String) {
@@ -282,4 +325,21 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
     }
 }
 
-data class SubscriptionEdit(val link: String, val autoUpdate: Boolean, val minutes: Int)
+data class SubscriptionEdit(
+    val link: String = "",
+    val autoUpdate: Boolean = false,
+    val minutes: Int = 1440,
+    val forceResolve: Boolean = false,
+    val deduplicate: Boolean = false,
+    val onlyWhenConnected: Boolean = false,
+    val userAgent: String = "",
+)
+
+data class GroupEdit(
+    val selector: Boolean,
+    val frontProxy: Long,
+    val landingProxy: Long,
+    val subscription: SubscriptionEdit,
+)
+
+data class NodeEditor(val protocol: ManualProtocol, val fields: List<ManualField>, val chain: List<Long>)

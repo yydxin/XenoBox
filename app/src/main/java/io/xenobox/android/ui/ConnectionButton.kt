@@ -49,8 +49,8 @@ internal fun ConnectionButton(status: ConnectionStatus, large: Boolean = false, 
             enabled = status.state != BaseService.State.Stopping,
             radius = if (large && status.state.connected) 71.dp else if (large) 56.dp else 30.dp,
             pressedRadius = if (large) 40.dp else 18.dp,
-            colors = if (large) ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
-                contentColor = colors.primary) else ButtonDefaults.buttonColors(),
+            colors = if (large) ButtonDefaults.buttonColors(containerColor = colors.primary,
+                contentColor = colors.onPrimary) else ButtonDefaults.buttonColors(),
         ) {
             Box(Modifier.size(if (large) 92.dp else 36.dp), contentAlignment = Alignment.Center) {
                 Crossfade(

@@ -76,7 +76,7 @@ abstract class GroupUpdater {
                     if (results.isEmpty()) error("empty response")
                     rewriteAddress(profile, results, ipv6First)
                 } catch (e: Exception) {
-                    Logs.d("Lookup ${profile.serverAddress} failed: ${e.readableMessage}", e)
+                    Logs.d("Subscription DNS lookup failed (${e.javaClass.simpleName})")
                 }
                 if (groupId != null) {
                     progress.progress++
@@ -133,30 +133,23 @@ abstract class GroupUpdater {
         suspend fun executeUpdate(
             proxyGroup: ProxyGroup, byUser: Boolean, interaction: GroupManager.Interface? = GroupManager.userInterface
         ): Boolean {
-            return coroutineScope {
-                if (!updating.add(proxyGroup.id)) cancel()
+            if (!updating.add(proxyGroup.id)) return false
+            try {
                 GroupManager.postReload(proxyGroup.id)
-
-                val subscription = proxyGroup.subscription!!
+                val subscription = checkNotNull(proxyGroup.subscription)
                 val connected = DataStore.serviceState.connected
-                val userInterface = interaction
-
-                if (byUser && (subscription.link?.startsWith("http://") == true || subscription.updateWhenConnectedOnly) && !connected) {
-                    if (userInterface == null || !userInterface.confirm(app.getString(R.string.update_subscription_warning))) {
-                        finishUpdate(proxyGroup)
-                        return@coroutineScope false
-                    }
-                }
-
-                try {
-                    RawUpdater.doUpdate(proxyGroup, subscription, userInterface, byUser)
-                    true
-                } catch (e: Throwable) {
-                    Logs.w(e)
-                    userInterface?.onUpdateFailure(proxyGroup, e.readableMessage)
-                    finishUpdate(proxyGroup)
-                    false
-                }
+                if (byUser && !connected && (subscription.updateWhenConnectedOnly || subscription.link.startsWith("http://")) &&
+                    interaction?.confirm(app.getString(R.string.update_subscription_warning)) != true) return false
+                RawUpdater.doUpdate(proxyGroup, subscription, interaction, byUser)
+                return true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Logs.w("Subscription update failed (${error.javaClass.simpleName})")
+                interaction?.onUpdateFailure(proxyGroup, app.getString(R.string.no_proxies_found_in_subscription))
+                return false
+            } finally {
+                withContext(NonCancellable) { finishUpdate(proxyGroup) }
             }
         }
 

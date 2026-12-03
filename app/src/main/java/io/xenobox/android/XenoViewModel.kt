@@ -1,12 +1,15 @@
 package io.xenobox.android
 
 import android.app.Application
+import android.graphics.BitmapFactory
+import com.king.zxing.util.CodeUtils
 import android.net.Uri
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
 import io.xenobox.android.data.ConfigImport
 import io.xenobox.android.data.ConfigurationGroup
 import io.xenobox.android.data.ConfigurationRepository
+import io.xenobox.android.data.GroupEdit
 import io.xenobox.android.data.Removal
 import io.xenobox.android.data.V2Preferences
 import kotlinx.coroutines.flow.collectLatest
@@ -199,7 +202,24 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
         val resolver = getApplication<Application>().contentResolver
         val name = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
-        val smallText = requireNotNull(resolver.openInputStream(uri)).bufferedReader().use { input ->
+        val imageOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        requireNotNull(resolver.openInputStream(uri)).use { BitmapFactory.decodeStream(it, null, imageOptions) }
+        val image = imageOptions.outWidth > 0 && imageOptions.outHeight > 0
+        val smallText = if (image) {
+            imageOptions.inJustDecodeBounds = false
+            imageOptions.inSampleSize = 1
+            while (maxOf(imageOptions.outWidth, imageOptions.outHeight) / imageOptions.inSampleSize > 1600) {
+                imageOptions.inSampleSize *= 2
+            }
+            val bitmap = requireNotNull(resolver.openInputStream(uri)).use {
+                BitmapFactory.decodeStream(it, null, imageOptions)
+            } ?: error("Invalid QR image")
+            try {
+                CodeUtils.parseCodeResult(bitmap)?.text ?: error("No QR code")
+            } finally {
+                bitmap.recycle()
+            }
+        } else requireNotNull(resolver.openInputStream(uri)).bufferedReader().use { input ->
             val buffer = CharArray(4096)
             buildString {
                 while (true) {
@@ -232,9 +252,9 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissImport() { mutableImport.value = null }
 
-    fun saveGroup(id: Long?, name: String, url: String, auto: Boolean, interval: Int) =
+    fun saveGroup(id: Long?, name: String, edit: GroupEdit) =
         configurationTask("保存分组") {
-            val saved = configurations.saveGroup(id, name.trim(), url.trim(), auto, interval)
+            val saved = configurations.saveGroup(id, name.trim(), edit)
             configurations.selectGroup(saved)
             mutableGroup.value = saved
             notify("分组已保存。")
@@ -255,6 +275,14 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun renameGroup(id: Long, name: String) = configurationTask("更新分组") {
         configurations.renameGroup(id, name.trim())
+    }
+
+    suspend fun nodeEditor(id: Long) = io { configurations.editor(id) }
+
+    fun saveExistingNode(id: Long, fields: Map<String, String>, chain: List<Long>) = configurationTask("保存节点参数") {
+        check(!network.status.value.state.started || configurations.selectedProfile() != id)
+        configurations.saveNode(id, fields, chain)
+        notify("节点参数已保存。")
     }
 
     fun renameNode(id: Long, name: String) = configurationTask("更新名称") {

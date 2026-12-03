@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -32,6 +31,9 @@ import io.nekohasekai.sagernet.database.ProfileManager
 import io.nekohasekai.sagernet.database.RuleEntity
 import io.xenobox.android.XenoViewModel
 import io.xenobox.android.data.ConfigurationGroup
+import io.xenobox.android.data.ConfigurationNode
+import io.xenobox.android.data.GroupEdit
+import io.xenobox.android.data.NodeEditor
 import io.xenobox.android.data.SubscriptionEdit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -95,7 +97,7 @@ private fun readSettings(context: Context): List<Setting> = buildList {
     }
 }
 
-private enum class Advanced { Groups, Rules, Assets }
+private enum class Advanced { Groups, Rules, Assets, Nodes }
 
 @Composable
 internal fun AdvancedSettingsPage(model: XenoViewModel, opacity: Float, openApps: () -> Unit) {
@@ -105,12 +107,14 @@ internal fun AdvancedSettingsPage(model: XenoViewModel, opacity: Float, openApps
     BackHandler(enabled = screen != null) { screen = if (screen == Advanced.Assets) Advanced.Rules else null }
     when (screen) {
         Advanced.Groups -> GroupSettings(model, opacity) { screen = null }
+        Advanced.Nodes -> NodeSettings(model, opacity) { screen = null }
         Advanced.Rules -> RuleSettings(model, opacity, { screen = null }, { screen = Advanced.Assets })
         Advanced.Assets -> RuleAssetsPage(model, opacity) { screen = Advanced.Rules }
         null -> {
             ActionRow("分组管理", "创建分组或编辑订阅", opacity) { screen = Advanced.Groups }
+            ActionRow("节点参数编辑", "修改现有配置的协议参数", opacity) { screen = Advanced.Nodes }
             ActionRow("路由规则", "配置域名、地址及应用分流", opacity) { screen = Advanced.Rules }
-            ActionRow("应用分流", "选择进入 VPN 或绕过 VPN 的应用", opacity, openApps)
+            ActionRow("应用分流", "选择进入 VPN 或绕过 VPN 的应用", opacity, action = openApps)
             for ((category, items) in settings.groupBy { it.category }) {
                 Panel(opacity) {
                     Text(category, style = MaterialTheme.typography.titleMedium)
@@ -183,10 +187,10 @@ private fun SettingRow(setting: Setting, write: suspend (String) -> Boolean) {
                 }
             }
         },
-        dismissButton = { TextButton(onClick = { edit = false }) { Text("关闭") } },
+        dismissButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = { edit = false }) { Text("关闭") } },
         confirmButton = {
             if (setting.entries.isEmpty() || setting.key in setOf("mtu", "connectionTestURL")) {
-                TextButton(onClick = {
+                TextButton(shape = ContinuousCorners(18.dp), onClick = {
                     if (setting.valid(draft.trim())) {
                         save(draft.trim())
                         edit = false
@@ -203,14 +207,14 @@ private fun GroupSettings(model: XenoViewModel, opacity: Float, back: () -> Unit
     var editor by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<ConfigurationGroup?>(null) }
     var deletion by remember { mutableStateOf<ConfigurationGroup?>(null) }
-    ActionRow("分组管理", "返回高级配置", opacity, back)
+    ActionRow("分组管理", "返回高级配置", opacity, action = back)
     ActionRow("新建分组", "支持本地分组及订阅分组", opacity) { target = null; editor = true }
     for (group in groups) Panel(opacity) {
         Text(group.name, style = MaterialTheme.typography.titleMedium)
         Supporting("${group.nodes.size} 个配置 · ${if (group.quota == null) "本地分组" else "订阅分组"}")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { target = group; editor = true }) { Text("编辑") }
-            if (!group.defaultGroup) TextButton(onClick = { deletion = group }) { Text("删除") }
+            TextButton(shape = ContinuousCorners(18.dp), onClick = { target = group; editor = true }) { Text("编辑") }
+            if (!group.defaultGroup) TextButton(shape = ContinuousCorners(18.dp), onClick = { deletion = group }) { Text("删除") }
         }
     }
     deletion?.let { group ->
@@ -222,19 +226,24 @@ private fun GroupSettings(model: XenoViewModel, opacity: Float, back: () -> Unit
         val subscription by produceState<SubscriptionEdit?>(null, group?.id) {
             value = group?.let { model.getSubscription(it.id) }
         }
-        if (group?.quota == null || subscription != null) GroupDialog(group, subscription, { editor = false }) { name, url, auto, minutes ->
-            model.saveGroup(group?.id, name, url, auto, minutes)
+        if (group?.quota == null || subscription != null) GroupDialog(group, subscription,
+            groups.filter { it.id != group?.id }.flatMap(ConfigurationGroup::nodes), { editor = false }) { name, edit ->
+            model.saveGroup(group?.id, name, edit)
             editor = false
         }
     }
 }
 
 @Composable
-private fun GroupDialog(group: ConfigurationGroup?, subscription: SubscriptionEdit?, dismiss: () -> Unit,
-    save: (String, String, Boolean, Int) -> Unit) {
+private fun GroupDialog(group: ConfigurationGroup?, subscription: SubscriptionEdit?, nodes: List<ConfigurationNode>,
+    dismiss: () -> Unit, save: (String, GroupEdit) -> Unit) {
     var name by remember { mutableStateOf(group?.name.orEmpty()) }
     var link by remember { mutableStateOf(subscription?.link.orEmpty()) }
-    var auto by remember { mutableStateOf(subscription?.autoUpdate == true) }
+    var settings by remember { mutableStateOf(subscription ?: SubscriptionEdit()) }
+    var selector by remember { mutableStateOf(group?.selector == true) }
+    var front by remember { mutableStateOf(group?.frontProxy ?: -1L) }
+    var landing by remember { mutableStateOf(group?.landingProxy ?: -1L) }
+    var outbound by remember { mutableStateOf<String?>(null) }
     var interval by remember { mutableStateOf((subscription?.minutes ?: 1440).toString()) }
     val canSave = name.isNotBlank() && name.length <= 100 &&
         (link.isBlank() && subscription == null || link.isNotBlank() && interval.toIntOrNull() in 15..Int.MAX_VALUE)
@@ -244,17 +253,36 @@ private fun GroupDialog(group: ConfigurationGroup?, subscription: SubscriptionEd
             androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("分组名称") }, singleLine = true)
+                SettingSwitch("选择器分组", null, selector) { selector = it }
+                val outboundOptions = listOf(-1L to "未指定") + nodes.map { it.id to it.name }
+                for ((label, id) in listOf("前置代理" to front, "落地代理" to landing)) {
+                    ContinuousButton(onClick = { outbound = if (outbound == label) null else label }) {
+                        Text("$label · ${outboundOptions.firstOrNull { it.first == id }?.second ?: "当前配置 $id"}")
+                    }
+                    if (outbound == label) InlineMenu(outboundOptions.map { (target, name) ->
+                        name to {
+                            if (label == "前置代理") front = target else landing = target
+                            outbound = null
+                        }
+                    })
+                }
                 if (group?.defaultGroup != true) {
                     OutlinedTextField(link, { link = it }, label = { Text("订阅地址（本地分组可留空）") }, singleLine = true)
                     if (link.isNotBlank()) {
-                        SettingSwitch("自动更新", null, auto) { auto = it }
+                        SettingSwitch("订阅去重", null, settings.deduplicate) { settings = settings.copy(deduplicate = it) }
+                        SettingSwitch("强制解析服务器地址", null, settings.forceResolve) { settings = settings.copy(forceResolve = it) }
+                        SettingSwitch("仅在连接时更新", null, settings.onlyWhenConnected) { settings = settings.copy(onlyWhenConnected = it) }
+                        OutlinedTextField(settings.userAgent, { settings = settings.copy(userAgent = it) },
+                            label = { Text("订阅 User-Agent") }, singleLine = true)
+                        SettingSwitch("自动更新", null, settings.autoUpdate) { settings = settings.copy(autoUpdate = it) }
                         OutlinedTextField(interval, { interval = it }, label = { Text("更新间隔（分钟）") }, singleLine = true)
                     }
                 }
             }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
-        confirmButton = { TextButton(enabled = canSave, onClick = { save(name, link, auto, interval.toIntOrNull() ?: 1440) }) { Text("保存") } })
+        dismissButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = dismiss) { Text("取消") } },
+        confirmButton = { TextButton(shape = ContinuousCorners(18.dp), enabled = canSave, onClick = { save(name, GroupEdit(selector, front, landing, settings.copy(link = link,
+            minutes = interval.toIntOrNull() ?: 1440))) }) { Text("保存") } })
 }
 
 @Composable
@@ -280,8 +308,8 @@ private fun RuleSettings(model: XenoViewModel, opacity: Float, back: () -> Unit,
             }
         }
     }
-    ActionRow("路由规则", "返回高级配置", opacity, back)
-    ActionRow("规则资产", "导入或更新规则数据库", opacity, assets)
+    ActionRow("路由规则", "返回高级配置", opacity, action = back)
+    ActionRow("规则资产", "导入或更新规则数据库", opacity, action = assets)
     ActionRow("添加路由规则", null, opacity) { editor = RuleEntity(enabled = true) }
     rules.forEach { rule ->
         Panel(opacity) {
@@ -289,8 +317,8 @@ private fun RuleSettings(model: XenoViewModel, opacity: Float, back: () -> Unit,
                 update { ProfileManager.updateRule(rule.copy(enabled = it)) }
             }
             Row {
-                TextButton(onClick = { editor = rule }) { Text("编辑") }
-                TextButton(onClick = { deletion = rule }) { Text("删除") }
+                TextButton(shape = ContinuousCorners(18.dp), onClick = { editor = rule }) { Text("编辑") }
+                TextButton(shape = ContinuousCorners(18.dp), onClick = { deletion = rule }) { Text("删除") }
             }
         }
     }
@@ -337,7 +365,7 @@ private fun RuleDialog(initial: RuleEntity, outbounds: List<Pair<Long, String>>,
                 fields.forEach { (title, value, change) ->
                     OutlinedTextField(value, { rule = change(it) }, label = { Text(title) }, modifier = Modifier.fillMaxWidth())
                 }
-                Button(onClick = { outbound = !outbound }) {
+                ContinuousButton(onClick = { outbound = !outbound }) {
                     Text("出站 · ${outbounds.find { it.first == rule.outbound }?.second ?: rule.outbound}")
                 }
                 if (outbound) InlineMenu(outbounds.map { (id, label) ->
@@ -345,9 +373,63 @@ private fun RuleDialog(initial: RuleEntity, outbounds: List<Pair<Long, String>>,
                 })
             }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
+        dismissButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = dismiss) { Text("取消") } },
         confirmButton = {
-            TextButton(enabled = rule.config.isBlank() || runCatching { JSONObject(rule.config) }.isSuccess,
+            TextButton(shape = ContinuousCorners(18.dp), enabled = rule.config.isBlank() || runCatching { JSONObject(rule.config) }.isSuccess,
                 onClick = { save(rule) }) { Text("保存") }
         })
+}
+
+@Composable
+private fun NodeSettings(model: XenoViewModel, opacity: Float, back: () -> Unit) {
+    val groups by model.groups.collectAsStateWithLifecycle()
+    val status by model.network.status.collectAsStateWithLifecycle()
+    val selected by model.selected.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var groupId by remember { mutableStateOf<Long?>(null) }
+    var query by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<Pair<ConfigurationNode, NodeEditor>?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    ActionRow("节点参数编辑", "返回高级配置", opacity, action = back)
+    val group = groups.firstOrNull { it.id == groupId }
+    if (group == null) {
+        groups.forEach { item ->
+            ActionRow(item.name, "${item.nodes.size} 个配置", opacity) { groupId = item.id }
+        }
+    } else {
+        ActionRow(group.name, "返回分组列表", opacity) { groupId = null; query = "" }
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("搜索节点") }, singleLine = true)
+        val matches = group.nodes.filter { it.name.contains(query, ignoreCase = true) }
+        if (matches.isEmpty()) Supporting("没有匹配的配置。")
+        matches.take(40).forEach { node ->
+            ActionRow(node.name, node.type, opacity) {
+                if (loading) return@ActionRow
+                if (status.state.started && node.id == selected) {
+                    model.notify("请先断开当前连接，再编辑正在使用的节点。")
+                    return@ActionRow
+                }
+                loading = true
+                scope.launch {
+                    try {
+                        val editor = model.nodeEditor(node.id)
+                        if (editor == null) model.notify("该节点需要原插件提供专用参数编辑器。")
+                        else editing = node to editor
+                    } catch (error: kotlinx.coroutines.CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        model.notify("无法读取节点参数。")
+                    } finally {
+                        loading = false
+                    }
+                }
+            }
+        }
+        if (matches.size > 40) Supporting("当前显示前 40 条。可继续搜索目标节点。")
+    }
+    editing?.let { (node, editor) ->
+        ManualDialog(editor.protocol, groups.flatMap(ConfigurationGroup::nodes).filter { it.id != node.id },
+            { editing = null }, editor.fields, editor.chain) { fields, chain ->
+            model.saveExistingNode(node.id, fields, chain)
+        }
+    }
 }

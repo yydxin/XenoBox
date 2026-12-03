@@ -37,3 +37,5 @@
 | 原版设置 | `global_preferences.xml` 提供设置键、文案和可用值，`SettingsPreferenceFragment` 负责配置的重载及权限等副作用。规则、资产和选应用另有 Activity。 |
 | 品牌资源 | 原版仓库包含 `mipmap/ic_launcher` 及纸飞机 `ic_service_idle`、`ic_service_busy`。已核对原版提交和项目 GPL 授权声明，未找到图标路径专属许可文件。V2 沿用原图和版权署名。独立的 `libneko` 许可情况见第三方说明。 |
 | 工具与个性化 | V1 的 IP 仓储、系统照片选择、Coil 壁纸、系统悬浮胶囊、流量历史和应用分类已有真实数据或持久化。新页面应复用这些服务。 |
+
+V2 新的文件导入、系统链接和扫描快捷方式接入 XenoActivity。通知的切换动作打开 Compose 配置列表。历史 Android Views 仍留在源码，便于核对原行为和未迁移选项。

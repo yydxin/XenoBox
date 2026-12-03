@@ -1,6 +1,5 @@
 package io.nekohasekai.sagernet.group
 
-import android.annotation.SuppressLint
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.*
 import io.nekohasekai.sagernet.fmt.AbstractBean
@@ -20,6 +19,8 @@ import io.nekohasekai.sagernet.fmt.v2ray.setTLS
 import io.nekohasekai.sagernet.fmt.wireguard.WireGuardBean
 import io.nekohasekai.sagernet.ktx.*
 import libcore.Libcore
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import moe.matsuri.nb4a.Protocols
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
 import moe.matsuri.nb4a.proxy.config.ConfigBean
@@ -37,7 +38,6 @@ import androidx.core.net.toUri
 @Suppress("EXPERIMENTAL_API_USAGE")
 object RawUpdater : GroupUpdater() {
 
-    @SuppressLint("Recycle")
     override suspend fun doUpdate(
         proxyGroup: ProxyGroup,
         subscription: SubscriptionBean,
@@ -46,44 +46,38 @@ object RawUpdater : GroupUpdater() {
     ) {
 
         val link = subscription.link
+        val previousName = proxyGroup.name
         var proxies: List<AbstractBean>
         if (link.startsWith("content://")) {
             val contentText = app.contentResolver.openInputStream(link.toUri())
-                ?.bufferedReader()
-                ?.readText()
-
+                ?.bufferedReader()?.use { it.readText() }
             proxies = contentText?.let { parseRaw(contentText) }
                 ?: error(app.getString(R.string.no_proxies_found_in_subscription))
         } else {
-
-            val response = Libcore.newHttpClient().apply {
+            val client = Libcore.newHttpClient().apply {
                 trySocks5(DataStore.mixedPort)
                 tryH3Direct()
-                when (DataStore.appTLSVersion) {
-                    "1.3" -> restrictedTLS()
-                }
-            }.newRequest().apply {
-                if (DataStore.allowInsecureOnRequest) {
-                    allowInsecure()
-                }
-                setURL(subscription.link)
-                setUserAgent(subscription.customUserAgent.takeIf { it.isNotBlank() } ?: USER_AGENT)
-            }.execute()
-            proxies = parseRaw(Util.getStringBox(response.contentString))
-                ?: error(app.getString(R.string.no_proxies_found))
+                if (DataStore.appTLSVersion == "1.3") restrictedTLS()
+            }
+            try {
+                val response = client.newRequest().apply {
+                    if (DataStore.allowInsecureOnRequest) allowInsecure()
+                    setURL(subscription.link)
+                    setUserAgent(subscription.customUserAgent.takeIf { it.isNotBlank() } ?: USER_AGENT)
+                }.execute()
+                proxies = parseRaw(Util.getStringBox(response.contentString))
+                    ?: error(app.getString(R.string.no_proxies_found))
+                subscription.subscriptionUserinfo = Util.getStringBox(response.getHeader("Subscription-Userinfo"))
 
-            subscription.subscriptionUserinfo =
-                Util.getStringBox(response.getHeader("Subscription-Userinfo"))
-
-            // 修改默认名字
-            if (proxyGroup.name?.startsWith("Subscription #") == true) {
-                var remoteName = Util.getStringBox(response.getHeader("content-disposition"))
-                if (remoteName.isNotBlank()) {
-                    remoteName = Util.decodeFilename(remoteName)
+                if (proxyGroup.name?.startsWith("Subscription #") == true) {
+                    val remoteName = Util.getStringBox(response.getHeader("content-disposition"))
                     if (remoteName.isNotBlank()) {
-                        proxyGroup.name = remoteName
+                        val decoded = Util.decodeFilename(remoteName)
+                        if (decoded.isNotBlank()) proxyGroup.name = decoded
                     }
                 }
+            } finally {
+                client.close()
             }
         }
 
@@ -92,7 +86,6 @@ object RawUpdater : GroupUpdater() {
             var index = 0
             var name = proxy.displayName()
             while (proxiesMap.containsKey(name)) {
-                println("Exists name: $name")
                 index++
                 name = name.replace(" (${index - 1})", "")
                 name = "$name ($index)"
@@ -151,6 +144,7 @@ object RawUpdater : GroupUpdater() {
         Logs.d("toReplace profiles: ${toReplace.size}")
 
         val toUpdate = ArrayList<ProxyEntity>()
+        val toInsert = ArrayList<ProxyEntity>()
         val added = mutableListOf<String>()
         val updated = mutableMapOf<String, String>()
         val deleted = toDelete.map { it.displayName() }
@@ -168,10 +162,10 @@ object RawUpdater : GroupUpdater() {
                     existsBean != bean -> {
                         changed++
                         entity.putBean(bean)
+                        entity.userOrder = userOrder
                         toUpdate.add(entity)
                         updated[entity.displayName()] = name
 
-                        Logs.d("Updated profile: $name")
                     }
 
                     entity.userOrder != userOrder -> {
@@ -179,44 +173,36 @@ object RawUpdater : GroupUpdater() {
                         toUpdate.add(entity)
                         entity.userOrder = userOrder
 
-                        Logs.d("Reordered profile: $name")
                     }
 
-                    else -> {
-                        Logs.d("Ignored profile: $name")
-                    }
                 }
             } else {
                 changed++
-                SagerDatabase.proxyDao.addProxy(
+                toInsert.add(
                     ProxyEntity(
                         groupId = proxyGroup.id, userOrder = userOrder
                     ).apply {
                         putBean(bean)
                     })
                 added.add(name)
-                Logs.d("Inserted profile: $name")
             }
             userOrder++
         }
 
-        SagerDatabase.proxyDao.updateProxy(toUpdate).also {
-            Logs.d("Updated profiles: $it")
-        }
-
-        SagerDatabase.proxyDao.deleteProxy(toDelete).also {
-            Logs.d("Deleted profiles: $it")
-        }
-
-        val existCount = SagerDatabase.proxyDao.countByGroup(proxyGroup.id).toInt()
-
-        if (existCount != proxies.size) {
-            Logs.e("Exist profiles: $existCount, new profiles: ${proxies.size}")
-        }
-
+        currentCoroutineContext().ensureActive()
         subscription.lastUpdated = (System.currentTimeMillis() / 1000).toInt()
-        SagerDatabase.groupDao.updateGroup(proxyGroup)
-        finishUpdate(proxyGroup)
+        SagerDatabase.instance.runInTransaction {
+            val latest = checkNotNull(SagerDatabase.groupDao.getById(proxyGroup.id))
+            val latestSubscription = checkNotNull(latest.subscription)
+            check(latestSubscription.link == link)
+            latestSubscription.lastUpdated = subscription.lastUpdated
+            latestSubscription.subscriptionUserinfo = subscription.subscriptionUserinfo
+            if (latest.name == previousName) latest.name = proxyGroup.name
+            SagerDatabase.proxyDao.insert(toInsert)
+            SagerDatabase.proxyDao.updateProxy(toUpdate)
+            SagerDatabase.proxyDao.deleteProxy(toDelete)
+            SagerDatabase.groupDao.updateGroup(latest)
+        }
 
         userInterface?.onUpdateSuccess(
             proxyGroup, changed, added, updated, deleted, duplicate, byUser
@@ -674,7 +660,7 @@ object RawUpdater : GroupUpdater() {
                 }
                 return proxies
             } catch (e: YAMLException) {
-                Logs.w(e)
+                Logs.w("Subscription entry could not be parsed (${e.javaClass.simpleName})")
             }
         } else if (text.contains("[Interface]")) {
             // wireguard
@@ -685,7 +671,7 @@ object RawUpdater : GroupUpdater() {
                 })
                 return proxies
             } catch (e: Exception) {
-                Logs.w(e)
+                Logs.w("Subscription entry could not be parsed (${e.javaClass.simpleName})")
             }
         }
 
@@ -699,7 +685,7 @@ object RawUpdater : GroupUpdater() {
             return parseProxies(text.decodeBase64UrlSafe()).takeIf { it.isNotEmpty() }
                 ?: error("Not found")
         } catch (e: Exception) {
-            Logs.w(e)
+            Logs.w("Subscription entry could not be parsed (${e.javaClass.simpleName})")
         }
 
         try {

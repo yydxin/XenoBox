@@ -35,8 +35,7 @@ enum class ManualProtocol(val title: String, private val factory: () -> Abstract
             !(this == VLess && field.name == "alterId")
     }.sortedWith(compareBy({ preferredOrder.indexOf(it.name).let { index -> if (index < 0) Int.MAX_VALUE else index } }, { it.name }))
 
-    fun form(): List<ManualField> {
-        val bean = prototype()
+    fun form(bean: AbstractBean = prototype()): List<ManualField> {
         return fields(bean).map { field ->
             val id = field.name
             ManualField(id, labels[id] ?: id, field.get(bean)?.toString().orEmpty(),
@@ -45,8 +44,7 @@ enum class ManualProtocol(val title: String, private val factory: () -> Abstract
         }
     }
 
-    fun make(values: Map<String, String>, chains: List<Long>): AbstractBean {
-        val bean = prototype()
+    fun make(values: Map<String, String>, chains: List<Long>, bean: AbstractBean = prototype()): AbstractBean {
         fields(bean).forEach { field ->
             val raw = values[field.name] ?: return@forEach
             when (field.type) {
@@ -77,6 +75,11 @@ enum class ManualProtocol(val title: String, private val factory: () -> Abstract
     }
 
     companion object {
+        fun of(bean: AbstractBean): ManualProtocol? = when (bean) {
+            is VMessBean -> if (bean.alterId == -1) VLess else VMess
+            else -> entries.firstOrNull { it.factory().javaClass == bean.javaClass }
+        }
+
         private val supportedTypes = setOf(String::class.java, Boolean::class.javaObjectType,
             Int::class.javaObjectType, Long::class.javaObjectType, Double::class.javaObjectType)
         private val preferredOrder = listOf("name", "serverAddress", "serverPort", "username", "password",

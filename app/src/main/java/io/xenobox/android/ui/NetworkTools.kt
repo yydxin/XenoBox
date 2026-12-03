@@ -1,6 +1,5 @@
 package io.xenobox.android.ui
 
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,12 +45,12 @@ internal fun NetworkDiagnosticsPage(model: XenoViewModel, device: DeviceNetwork,
             is Latency.Measured -> "当前配置延迟 · ${latency.millis} ms"
             is Latency.Failed -> latency.title
         })
-        Button(onClick = model::testConnection, enabled = latency != Latency.Running) { Text("连接测试") }
+        ContinuousButton(onClick = model::testConnection, enabled = latency != Latency.Running) { Text("连接测试") }
     }
     Panel(opacity) {
         Text("NAT 检测", style = MaterialTheme.typography.titleMedium)
         Supporting("手动输入可信的 STUN 服务器后，服务器会收到用于检测的出口地址。")
-        Button(onClick = { stun = true }, enabled = !busy && device.online) {
+        ContinuousButton(onClick = { stun = true }, enabled = !busy && device.online) {
             Text(if (busy) "检测中…" else "输入服务器")
         }
         result?.let { Text(it) }
@@ -86,7 +85,7 @@ internal fun SpeedTestPage(opacity: Float) {
     Panel(opacity) {
         Text("网络测速", style = MaterialTheme.typography.titleMedium)
         Supporting("通过 Cloudflare 测量约 2 MB 下载和 256 KiB 上传的传输速率。结果受网络、VPN 分流和样本大小影响。")
-        Button(onClick = { confirm = true }, enabled = !busy) { Text(if (busy) "正在测速…" else "开始测速") }
+        ContinuousButton(onClick = { confirm = true }, enabled = !busy) { Text(if (busy) "正在测速…" else "开始测速") }
         result?.let { Text(it) }
     }
     if (confirm) Confirm("开始测速", "测速服务将看到设备的网络出口 IP 地址。测试可能消耗移动数据。",

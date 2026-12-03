@@ -1,43 +1,35 @@
-# 测试报告
+# XenoBox V2 测试报告
 
-## 构建基线与修复
+## 构建基线
 
-| 阶段 | 实际结果 |
-| --- | --- |
-| 原版 Gradle Wrapper | 下载 Gradle 8.10.2 时连接被拒绝。 |
-| 原版构建经 Cloud 代理重试 | Gradle 能进入 buildSrc 配置。Cloud 预装的 Java 21 缺少 Java 编译器。改用完整 JDK 的第一次重试发现缺少 Cloud 信任根证书，之后给构建 JDK 配置了系统 CA。 |
-| 原版 Go 入口 | 纯净环境先缺少 NDK；随后上游 gomobile init 安装滚动的 x/mobile 时返回 503。XenoBox 由固定提交直接构建 gomobile 和 gobind。 |
-| XenoBox Go 核心 | 四 ABI 并行编译耗尽 Cloud 磁盘。使用 NDK 28.2.13676358 和 Go 1.25.5 成功构建 ARM64 AAR。 |
-| XenoBox 首次 Android 编译 | 修复新版 Kotlin 的编译选项 DSL、采样协程作用域，以及 Material 3 1.4.0 的内部 Expressive API。编译保留了已公开 Expressive API 的官方 1.5.0-alpha04。 |
+| 测试 | 状态 | 说明 |
+| --- | --- | --- |
+| NekoBox 原版 `5768494` | 受环境限制 | 原 Gradle Wrapper 下载 8.10.2 时报告连接拒绝。配置代理、完整 JDK 和原 Go 构建 AAR 后重新运行，进入 buildSrc 和 classpath 处理。工作区磁盘耗尽，Gradle 8.10.2 无法创建 transforms 目录。 |
+| 当前 XenoBox V1 `7538ef8` | 已通过 | 同一环境完成 ARM64 Debug 构建、JVM 用例及设备测试包编译。CI 也完成了多 ABI 构建。 |
+| V2 第一轮 Android 编译 | 已通过 | 首次编译发现 Go 的 STUN API 返回 `StunResult`，已改为读取成功状态和实际内容，随后 Kotlin、Java、AIDL 和 Room 生成代码编译成功。 |
+| Go 核心 | 已通过 | ARM64 AAR 由 Go 1.25.5、NDK 28.2.13676358 实际生成。Android 层复用 Go 核心与其绑定。 |
 
-## 设备验证范围
+## 验收项
 
-Cloud 环境没有连接 Android 真机。设备测试源码、APK 编译和签名结果与真机运行分开记录。
+| 验收项 | 状态 | 说明 |
+| --- | --- | --- |
+| JVM IP 测试 | 已通过 | 5 项，覆盖双栈数据、信誉查询可选、离线、限流、超时及错误响应。HTTP 测试服务直接返回约定响应。 |
+| JVM 订阅配额 | 已通过 | 3 项，覆盖真实响应头字段、缺失数据与整型溢出。 |
+| 启动、四页与返回 | 受环境限制 | 已编译 Android 设备测试。本地运行环境没有连接 Android 设备，也没有 KVM 加速。 |
+| 深浅色切换及标题 | 未测试 | 已加入 Compose 导航测试和深色截图步骤。 |
+| 纸飞机状态 | 未测试 | 已编译注入状态的 Compose 测试。实际 VPN/AIDL 的连接、失败和断开需实机测试。两枚矢量与上游逐字节一致。 |
+| 整张连接测试卡 | 未测试 | 选中测试卡后显示真实连接测试状态。已编译断开状态用例，连接中的延迟与错误未测。 |
+| 分组、订阅及节点重命名、切换 | 未测试 | 使用 Room 与 DataStore，尚未对设备进行端到端测试。 |
+| 菜单、搜索、导入导出、确认操作 | 未测试 | 添加及更多菜单的导航断言已编译。文档选择器、相机及实际数据写入需运行验证。 |
+| 壁纸参数保存、动态壁纸暂停 | 未测试 | 已编译偏好保存测试。系统照片选择、重启与 GIF 渲染需设备验证。 |
+| 胶囊开关与权限、后台服务生命周期 | 未测试 | 权限拒绝、跨进程恢复和厂商后台限制需真实设备。 |
+| 原版设置、路由、资产及备份 | 未测试 | 功能迁移及当前范围见迁移表。 |
+| 数据库 v1→v6 与 V1 原地升级 | 部分已验证 | 原迁移 SQL 在 SQLite 重放时保留配置字节、流量和分组。V2 未更改 Room schema。已编译设备迁移测试，正式 APK 原地安装仍需验证。 |
+| 无旧界面跳转 | 源码已检查 | 主 Compose 入口、深链接、扫描快捷方式及通知切换都接入 XenoActivity。系统权限和选择器由系统显示。 |
+| 底部导航不遮挡 | 未测试 | 内容区使用 Scaffold 导航测量高度和系统 Insets。全面屏、高字体比例与三键导航仍需分别验证。 |
+| 隐私 | 源码已检查 | Compose 运行日志仅保留通用状态和时间，检查了订阅更新输出。未做整个 Go 核心及各协议的日志泄露动态测试。 |
 
-| 功能 | 设备验证 |
-| --- | --- |
-| 启动与 Compose 四页导航 | 待设备运行，已编写导航测试 |
-| 系统动态取色、深浅色切换与状态恢复 | 待设备运行 |
-| Photo Picker、壁纸保存、GIF 后台暂停 | 待设备运行，已编写壁纸与偏好恢复测试 |
-| 胶囊后台显示、权限拒绝与移除 | 待设备运行 |
-| VPN 权限拒绝、核心连接、停止、重连和应用切换 | 待设备运行 |
-| Room 旧版本升级 | 待设备运行，已编写 v1→v6 数据保留测试。SQLite 宿主机检查通过，验证实际迁移 SQL 保留配置字节、流量字段和分组记录 |
-| IP 服务异常、有无信誉密钥与部分结果 | JVM 使用本地 HTTP 测试接口，真实第三方联网仍需设备复测 |
+本地构建使用 Gradle 8.13、JDK 21、Android SDK 36。GitHub Actions 的设备报告及截图随实际成功运行的 artifacts 提供。不得以构建通过替代设备测试结果。
 
-## 已验证的交付检查
-
-- Kotlin、Java、AIDL、Room 生成代码与 Compose 编译通过。Room 2.6 的 KSP2 Java 生成器曾为订阅 DAO 生成不匹配的协程类型，已将数据库查询放在 IO 调度器上，保持异步调用并通过 javac。
-- ARM64 Debug 应用 APK 与 Android 测试 APK 均已构建。应用标识为 io.xenobox.android、版本 0.1.0、最低 API 23、目标 API 35。APK 通过 apksigner v1/v2 校验，内置 ARM64 libgojni.so 的 ELF LOAD 对齐为 16 KiB。
-- 核对最终合并 Manifest。移除 zxing-lite 传递声明的旧通用存储权限，保留二维码图片的系统文件选择。Photo Picker 只授予选中 URI 的访问权。
-- 5 个 JVM 用例全部通过，涵盖离线、成功的双栈与信誉查询、可选信誉调用、接口不可用、限流、错误地址族及超时。
-- 使用导出的 Room v1 SQL 和生成的迁移 SQL 在 SQLite 上重放到 v6，核对全部表的字段并验证样本分组、配置字节和流量记录保留。
-- 通过公开示例地址验证 IPWhois 的国家、地区、ASN 和运营商字段。AbuseIPDB 使用模拟响应测试，未使用真实 API 密钥。
-- 测试环境没有连接设备、USB 路径或 KVM。ADB 服务初始化也受到 Cloud 用户目录的写入限制。APK 的安装、启动与设备交互未实测。
-- GitHub Actions 工作流已随源码交付。GitHub 集成凭据收到仓库创建 HTTP 403，因此没有远程工作流运行记录。
-
-## 连接按钮复验
-
-- `ic_service_idle.xml` 和 `ic_service_busy.xml` 与上游提交 `5768494` 中的资源逐字节一致。
-- 新增 Compose 设备测试，通过注入服务状态覆盖启动或取消操作后等待服务回调、已连接和断开中的按钮状态，以及失败后恢复可重试状态。
-- ARM64 Debug APK 与设备测试 APK 已构建，签名校验通过。原有 5 项 JVM 测试全部通过。
-- 设备测试、加载效果、形变过渡和实体触感需要在 Android 设备上实测。
+- [V1 CI](https://github.com/yydxin/XenoBox/actions/runs/47130207667)
+- [V2 CI](https://github.com/yydxin/XenoBox/actions/workflows/android.yml)

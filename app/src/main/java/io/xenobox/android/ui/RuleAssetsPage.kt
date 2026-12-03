@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -55,9 +56,9 @@ internal fun RuleAssetsPage(model: XenoViewModel, opacity: Float, back: () -> Un
             "已导入资产。"
         }
     }
-    ActionRow("规则资产", "返回路由规则", opacity, back)
+    ActionRow("规则资产", "返回路由规则", opacity, action = back)
     Panel(opacity) {
-        TextButton(onClick = { open.launch(arrayOf("*/*")) }, enabled = !busy) { Text("导入 .db 文件") }
+        TextButton(shape = ContinuousCorners(18.dp), onClick = { open.launch(arrayOf("*/*")) }, enabled = !busy) { Text("导入 .db 文件") }
         Supporting("同名文件会被替换。请仅选择信任来源提供的规则资产。")
         if (busy) Supporting("正在处理资产…")
     }
@@ -66,8 +67,8 @@ internal fun RuleAssetsPage(model: XenoViewModel, opacity: Float, back: () -> Un
             Text(asset.name)
             Supporting(if (asset.installed) asset.version ?: "已安装 · 版本未知" else "未安装")
             if (asset.builtIn) {
-                TextButton(onClick = { updating = asset }, enabled = !busy) { Text("检查更新") }
-            } else TextButton(onClick = { deletion = asset }, enabled = !busy) { Text("删除") }
+                TextButton(shape = ContinuousCorners(18.dp), onClick = { updating = asset }, enabled = !busy) { Text("检查更新") }
+            } else TextButton(shape = ContinuousCorners(18.dp), onClick = { deletion = asset }, enabled = !busy) { Text("删除") }
         }
     }
     updating?.let { asset -> Confirm("更新规则资产", "将连接 GitHub 获取当前设置的规则提供方发布的文件。",

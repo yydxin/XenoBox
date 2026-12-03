@@ -94,9 +94,9 @@ internal fun ConfigurationPage(
             Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("配置", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground)
-                IconButton(onClick = { choose(Menu.Search) }) { Icon(Icons.Default.Search, "搜索当前分组") }
-                IconButton(onClick = { choose(Menu.Add) }) { Icon(Icons.Default.Add, "添加配置") }
-                IconButton(onClick = { choose(Menu.More) }) { Icon(Icons.Default.MoreVert, "配置更多菜单") }
+                IconButton(shape = ContinuousCorners(18.dp), onClick = { choose(Menu.Search) }) { Icon(Icons.Default.Search, "搜索当前分组") }
+                IconButton(shape = ContinuousCorners(18.dp), onClick = { choose(Menu.Add) }) { Icon(Icons.Default.Add, "添加配置") }
+                IconButton(shape = ContinuousCorners(18.dp), onClick = { choose(Menu.More) }) { Icon(Icons.Default.MoreVert, "配置更多菜单") }
             }
         }
         item(key = "topmenu") {
@@ -154,7 +154,7 @@ internal fun ConfigurationPage(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(label, Modifier.weight(1f))
                         if (label.startsWith("TCPing") || label.startsWith("URL Test")) {
-                            TextButton(onClick = model::cancelConfigurationTask) { Text("取消") }
+                            TextButton(shape = ContinuousCorners(18.dp), onClick = model::cancelConfigurationTask) { Text("取消") }
                         }
                     }
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -171,11 +171,11 @@ internal fun ConfigurationPage(
                             Text(current.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Supporting("${current.nodes.size} 个配置")
                         }
-                        IconButton(onClick = { renameGroup = true }, enabled = buttonEnabled) { Icon(Icons.Default.Edit, "重命名分组") }
+                        IconButton(shape = ContinuousCorners(18.dp), onClick = { renameGroup = true }, enabled = buttonEnabled) { Icon(Icons.Default.Edit, "重命名分组") }
                         if (current.quota != null) {
-                            IconButton(onClick = ::launchUpdate, enabled = buttonEnabled) { Icon(Icons.Default.Refresh, "刷新订阅") }
+                            IconButton(shape = ContinuousCorners(18.dp), onClick = ::launchUpdate, enabled = buttonEnabled) { Icon(Icons.Default.Refresh, "刷新订阅") }
                         }
-                        IconButton(onClick = { groupMenu = if (groupMenu == null) Menu.Group else null }) {
+                        IconButton(shape = ContinuousCorners(18.dp), onClick = { groupMenu = if (groupMenu == null) Menu.Group else null }) {
                             Icon(Icons.Default.MoreVert, "分组更多菜单")
                         }
                     }
@@ -226,7 +226,7 @@ internal fun ConfigurationPage(
                                 }).joinToString(" · "))
                             }
                         }
-                        IconButton(onClick = { nodeMenu = if (nodeMenu == node.id) null else node.id }) {
+                        IconButton(shape = ContinuousCorners(18.dp), onClick = { nodeMenu = if (nodeMenu == node.id) null else node.id }) {
                             Icon(Icons.Default.MoreVert, "配置选项")
                         }
                     }
@@ -328,8 +328,8 @@ private fun formatDate(seconds: Long?): String = seconds?.let {
 internal fun Confirm(title: String, message: String, dismiss: () -> Unit, accept: () -> Unit) {
     AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { Text(message) },
         shape = ContinuousCorners(24.dp),
-        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
-        confirmButton = { TextButton(onClick = { accept(); dismiss() }) { Text("确认") } })
+        dismissButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = dismiss) { Text("取消") } },
+        confirmButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = { accept(); dismiss() }) { Text("确认") } })
 }
 
 @Composable
@@ -338,8 +338,8 @@ internal fun TextEntry(title: String, initial: String, dismiss: () -> Unit, allo
     var text by remember(initial) { mutableStateOf(initial) }
     AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, shape = ContinuousCorners(24.dp),
         text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true) },
-        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
-        confirmButton = { TextButton(enabled = allowEmpty || text.isNotBlank(), onClick = { save(text); dismiss() }) { Text("保存") } })
+        dismissButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = dismiss) { Text("取消") } },
+        confirmButton = { TextButton(shape = ContinuousCorners(18.dp), enabled = allowEmpty || text.isNotBlank(), onClick = { save(text); dismiss() }) { Text("保存") } })
 }
 
 @Composable
@@ -358,15 +358,16 @@ private fun QrDialog(text: String, dismiss: () -> Unit) {
             val bmp = image
             if (bmp == null) Text("二维码不可用时，请使用剪切板导出。")
             else Image(bmp.asImageBitmap(), "订阅二维码", Modifier.fillMaxWidth())
-        }, confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } })
+        }, confirmButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = dismiss) { Text("关闭") } })
 }
 
 @Composable
-private fun ManualDialog(protocol: ManualProtocol, nodes: List<ConfigurationNode>, dismiss: () -> Unit,
+internal fun ManualDialog(protocol: ManualProtocol, nodes: List<ConfigurationNode>, dismiss: () -> Unit,
+    existingFields: List<ManualField>? = null, existingChain: List<Long> = emptyList(),
     save: (Map<String, String>, List<Long>) -> Unit) {
-    val fields = remember(protocol) { protocol.form() }
-    val values = remember(protocol) { mutableStateMapOf<String, String>().apply { putAll(fields.associate { it.id to it.initial }) } }
-    val links = remember { mutableStateListOf<Long>() }
+    val fields = remember(protocol, existingFields) { existingFields ?: protocol.form() }
+    val values = remember(fields) { mutableStateMapOf<String, String>().apply { putAll(fields.associate { it.id to it.initial }) } }
+    val links = remember(existingChain) { mutableStateListOf<Long>().apply { addAll(existingChain) } }
     var invalid by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = dismiss, title = { Text(protocol.title) }, shape = ContinuousCorners(24.dp),
         text = {
@@ -394,11 +395,11 @@ private fun ManualDialog(protocol: ManualProtocol, nodes: List<ConfigurationNode
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(shape = ContinuousCorners(18.dp), onClick = {
                 val submitted = values.toMap()
                 val chain = links.toList()
                 if (runCatching { protocol.make(submitted, chain) }.isSuccess) { save(submitted, chain); dismiss() }
                 else invalid = true
             }) { Text("保存") }
-        }, dismissButton = { TextButton(onClick = dismiss) { Text("取消") } })
+        }, dismissButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = dismiss) { Text("取消") } })
 }

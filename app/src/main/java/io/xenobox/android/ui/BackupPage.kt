@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,8 +89,8 @@ internal fun BackupPage(model: XenoViewModel, opacity: Float) {
         SettingSwitch("路由规则", null, options.rules, enabled = !busy) { options = options.copy(rules = it) }
         SettingSwitch("原版网络设置", null, options.settings, enabled = !busy) { options = options.copy(settings = it) }
         Row {
-            TextButton(onClick = { confirmExport = true }, enabled = options.any && !busy) { Text("导出文件") }
-            TextButton(onClick = { load.launch(arrayOf("*/*")) }, enabled = options.any && !busy && !status.state.canStop) {
+            TextButton(shape = ContinuousCorners(18.dp), onClick = { confirmExport = true }, enabled = options.any && !busy) { Text("导出文件") }
+            TextButton(shape = ContinuousCorners(18.dp), onClick = { load.launch(arrayOf("*/*")) }, enabled = options.any && !busy && !status.state.canStop) {
                 Text("导入文件")
             }
         }

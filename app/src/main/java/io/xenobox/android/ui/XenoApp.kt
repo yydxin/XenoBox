@@ -18,10 +18,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -64,7 +63,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 private enum class Tab(val title: String, val icon: ImageVector) {
-    Home("主页", Icons.Default.Home), Config("配置", Icons.Default.List),
+    Home("主页", Icons.Default.Home), Config("配置", Icons.AutoMirrored.Filled.List),
     Tools("工具", Icons.Default.Build), Settings("设置", Icons.Default.Settings)
 }
 
@@ -72,7 +71,7 @@ private enum class Detail(val title: String) {
     Ip("IP 纯净度检测"), Wallpaper("自定义壁纸"), Appearance("外观与主题"), Capsule("灵动胶囊"),
     Apps("智能应用管理"), IpSettings("IP 检测设置"), Privacy("数据与隐私"), Diagnostics("日志与诊断"),
     About("关于 XenoBox"), Licenses("开源许可证"), Advanced("高级配置"), Data("数据管理"),
-    Network("网络诊断"), Speed("网络测速"), Logs("运行日志"), Backup("本地备份")
+    Network("网络诊断"), Speed("网络测速"), Logs("运行日志"), Backup("本地备份"), Connections("活动连接")
 }
 
 @Composable
@@ -176,12 +175,20 @@ fun XenoApp(
                             ScrollPage {
                                 Header("工具", switchTheme)
                                 Text("网络检测", color = colors.primary, style = MaterialTheme.typography.labelMedium)
-                                ActionRow("IP 纯净度检测", "IP 信誉、风险与网络归属", opacity) { open(Detail.Ip) }
-                                val sections = listOf(Detail.Network, Detail.Speed, Detail.Apps, Detail.Logs)
+                                ActionRow("IP 纯净度检测", "IP 信誉、风险与网络归属", opacity,
+                                    icon = R.drawable.baseline_public_24) { open(Detail.Ip) }
+                                val sections = listOf(
+                                    Detail.Network to R.drawable.ic_action_dns,
+                                    Detail.Speed to R.drawable.ic_baseline_speed_24,
+                                    Detail.Apps to R.drawable.ic_navigation_apps,
+                                    Detail.Logs to R.drawable.ic_baseline_bug_report_24,
+                                )
                                 sections.chunked(2).forEach { row ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        row.forEach { item ->
-                                            Box(Modifier.weight(1f)) { ActionRow(item.title, null, opacity) { open(item) } }
+                                        row.forEach { (item, icon) ->
+                                            Box(Modifier.weight(1f)) {
+                                                ActionRow(item.title, null, opacity, icon = icon) { open(item) }
+                                            }
                                         }
                                     }
                                 }
@@ -210,7 +217,7 @@ fun XenoApp(
                                         Detail.Privacy -> {
                                             PrivacyPage(opacity)
                                             ActionRow("IP 检测设置", null, opacity) { open(Detail.IpSettings) }
-                                            ActionRow("通知权限", null, opacity, allowNotifications)
+                                            ActionRow("通知权限", null, opacity, action = allowNotifications)
                                         }
                                         Detail.Diagnostics -> DiagnosticsPage(model, status, device, groups.sumOf { it.nodes.size }, opacity)
                                         Detail.About -> AboutPage({ open(Detail.Licenses) }, openLink, opacity)
@@ -218,9 +225,11 @@ fun XenoApp(
                                         Detail.Advanced -> AdvancedSettingsPage(model, opacity, { open(Detail.Apps) })
                                         Detail.Data -> {
                                             ActionRow("本地备份", "导出或恢复配置、规则及网络设置", opacity) { open(Detail.Backup) }
+                                            ActionRow("活动连接", "读取本机 Clash API 的连接快照", opacity) { open(Detail.Connections) }
                                             StatsPage(status, usage, { model.clearHistory() }, opacity)
                                         }
                                         Detail.Backup -> BackupPage(model, opacity)
+                                        Detail.Connections -> ActiveConnectionsPage(status, opacity)
                                         Detail.Network -> NetworkDiagnosticsPage(model, device, latency, opacity)
                                         Detail.Speed -> SpeedTestPage(opacity)
                                         Detail.Logs -> ServiceLogPage(status, device, events, opacity)
@@ -260,7 +269,7 @@ internal fun Header(title: String, onTheme: () -> Unit, brand: Boolean = false) 
 
 @Composable
 private fun ThemeButton(onTheme: () -> Unit) {
-    IconButton(onClick = onTheme) {
+    IconButton(shape = ContinuousCorners(18.dp), onClick = onTheme) {
         Text(if (MaterialTheme.colorScheme.background.luminance() < .5f) "☀" else "☾",
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics { contentDescription = "切换深浅主题" })
@@ -273,7 +282,7 @@ private fun DetailBar(title: String, onBack: () -> Unit, onTheme: () -> Unit) {
     TopAppBar(
         title = { Text(title) },
         navigationIcon = {
-            IconButton(onClick = onBack) {
+            IconButton(shape = ContinuousCorners(18.dp), onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
             }
         },
@@ -337,7 +346,7 @@ internal fun Panel(
 ) {
     Surface(
         modifier.fillMaxWidth(),
-        shape = ContinuousCorners(24.dp),
+        shape = ContinuousCorners(28.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = opacity),
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
@@ -376,7 +385,7 @@ private fun HomePage(
     Surface(onClick = test, enabled = latency != Latency.Running, modifier = Modifier.fillMaxWidth(),
         shape = ContinuousCorners(28.dp), color = colors.surface.copy(alpha = opacity), contentColor = colors.onSurface) {
         Row(Modifier.padding(16.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("⌁", color = colors.primary, style = MaterialTheme.typography.headlineSmall)
+            Icon(painterResource(R.drawable.ic_baseline_speed_24), null, tint = colors.primary)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("连接测试", fontWeight = FontWeight.SemiBold)
@@ -401,8 +410,8 @@ private fun HomePage(
         }
     }
     val profile = group?.nodes?.firstOrNull { it.id == selected }
-    ActionRow("当前配置", if (profile == null) "尚未选择配置" else "${group?.name.orEmpty()} · ${profile.name}", opacity, configure)
-    ActionRow("智能应用管理", "应用识别与网络状态", opacity, manageApps)
+    ActionRow("当前配置", if (profile == null) "尚未选择配置" else "${group?.name.orEmpty()} · ${profile.name}", opacity, action = configure)
+    ActionRow("智能应用管理", "应用识别与网络状态", opacity, action = manageApps)
     Panel(opacity) {
         Text("今日流量", fontWeight = FontWeight.SemiBold)
         MetricPair("下载流量", "上传流量", usage?.today?.downloaded?.let(::formatBytes) ?: "—",
@@ -411,15 +420,19 @@ private fun HomePage(
 }
 
 @Composable
-internal fun ActionRow(title: String, summary: String?, opacity: Float, action: () -> Unit) {
+internal fun ActionRow(title: String, summary: String?, opacity: Float, icon: Int? = null, action: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface.copy(alpha = opacity),
-        shape = ContinuousCorners(20.dp),
+        shape = ContinuousCorners(28.dp),
         contentColor = MaterialTheme.colorScheme.onSurface,
         onClick = action,
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 summary?.let { Supporting(it) }
@@ -475,8 +488,8 @@ private fun StatsPage(status: ConnectionStatus, usage: UsageSummary?, clear: () 
         onDismissRequest = { confirm = false },
         title = { Text("清除今日与历史统计？") },
         text = { Text("将删除 XenoBox 本地流量历史，累计流量从新记录开始。") },
-        confirmButton = { TextButton(onClick = { confirm = false; clear() }) { Text("清除") } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } },
+        confirmButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = { confirm = false; clear() }) { Text("清除") } },
+        dismissButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = { confirm = false }) { Text("取消") } },
     )
 }
 
@@ -560,7 +573,7 @@ private fun WallpaperPage(model: XenoViewModel, prefs: Preferences, opacity: Flo
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = pick, enabled = !busy) { Text(if (busy) "正在读取" else "选择图片") }
+            ContinuousButton(onClick = pick, enabled = !busy) { Text(if (busy) "正在读取" else "选择图片") }
             OutlinedButton(onClick = model::resetWallpaper, enabled = prefs.wallpaper != null && !busy) { Text("恢复默认") }
         }
         Supporting("支持静态图片与 GIF。选中的图片仅保存到应用内部。")
@@ -610,7 +623,7 @@ private fun CapsulePage(prefs: Preferences, setCapsule: (Boolean) -> Unit, allow
     Panel(opacity) {
         SettingSwitch("显示桌面胶囊", "离开 XenoBox 时，在悬浮窗中显示连接状态、速率和运行时长。", prefs.capsule, onChange = setCapsule)
         Supporting("首次开启需要 Android 悬浮窗授权。点击胶囊可回到 XenoBox。系统安全页面可能临时隐藏悬浮窗。")
-        TextButton(onClick = allowNotifications) { Text("通知权限") }
+        TextButton(shape = ContinuousCorners(18.dp), onClick = allowNotifications) { Text("通知权限") }
     }
 }
 
@@ -687,14 +700,14 @@ private fun AppsPage(model: XenoViewModel, device: DeviceNetwork, modifier: Modi
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 Supporting(current.packageName)
                 AppCategory.entries.forEach { category ->
-                    TextButton(onClick = { model.categorize(current.packageName, category); editing = null }) {
+                    TextButton(shape = ContinuousCorners(18.dp), onClick = { model.categorize(current.packageName, category); editing = null }) {
                         Text(category.title)
                     }
                 }
-                TextButton(onClick = { model.categorize(current.packageName, null); editing = null }) { Text("恢复系统分类") }
+                TextButton(shape = ContinuousCorners(18.dp), onClick = { model.categorize(current.packageName, null); editing = null }) { Text("恢复系统分类") }
             }
         },
-        confirmButton = { TextButton(onClick = { editing = null }) { Text("关闭") } },
+        confirmButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = { editing = null }) { Text("关闭") } },
     )
 }
 
@@ -717,8 +730,8 @@ private fun IpPage(model: XenoViewModel, prefs: Preferences, opacity: Float) {
         }
         if (running) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            TextButton(onClick = { model.cancelLookup() }) { Text("取消检测") }
-        } else Button(onClick = {
+            TextButton(shape = ContinuousCorners(18.dp), onClick = { model.cancelLookup() }) { Text("取消检测") }
+        } else ContinuousButton(onClick = {
             model.lookupIp(key.takeIf { prefs.reputation && it.isNotBlank() })
             key = ""
         }) { Text("开始检测") }
@@ -780,9 +793,9 @@ private fun IpSettings(model: XenoViewModel, prefs: Preferences, open: (String) 
         SettingSwitch("可选信誉查询", "默认通过 ipify 和 IPWhois 查询。开启后，可使用自己的 AbuseIPDB 密钥。", prefs.reputation) { enabled ->
             model.appearance.update { it.copy(reputation = enabled) }
         }
-        TextButton(onClick = { open("https://www.ipify.org/") }) { Text("ipify 数据接口") }
-        TextButton(onClick = { open("https://ipwhois.io/terms") }) { Text("IPWhois 使用条款") }
-        TextButton(onClick = { open("https://www.abuseipdb.com/legal") }) { Text("AbuseIPDB 使用条款") }
+        TextButton(shape = ContinuousCorners(18.dp), onClick = { open("https://www.ipify.org/") }) { Text("ipify 数据接口") }
+        TextButton(shape = ContinuousCorners(18.dp), onClick = { open("https://ipwhois.io/terms") }) { Text("IPWhois 使用条款") }
+        TextButton(shape = ContinuousCorners(18.dp), onClick = { open("https://www.abuseipdb.com/legal") }) { Text("AbuseIPDB 使用条款") }
     }
 }
 
@@ -821,7 +834,7 @@ private fun AboutPage(licenses: () -> Unit, open: (String) -> Unit, opacity: Flo
         }
         Supporting("免费、开源的 Android 网络管理工具。XenoBox 是基于 NekoBox for Android 和 SagerNet 的独立项目。")
         ActionRow("上游源码", "MatsuriDayo/NekoBoxForAndroid", opacity) { open("https://github.com/MatsuriDayo/NekoBoxForAndroid") }
-        ActionRow("开源许可证", "GPL-3.0-or-later", opacity, licenses)
+        ActionRow("开源许可证", "GPL-3.0-or-later", opacity, action = licenses)
     }
 }
 
@@ -830,10 +843,10 @@ private fun LicensesPage(open: (String) -> Unit, opacity: Float) {
     Panel(opacity) {
         Text("GPL-3.0-or-later", style = MaterialTheme.typography.titleMedium)
         Supporting("原 SagerNet 项目版权 © 2021 nekohasekai。NekoBox for Android、sing-box 与 libneko 保留各自的作者署名与授权。")
-        TextButton(onClick = { open("https://www.gnu.org/licenses/gpl-3.0.html") }) { Text("GNU GPL v3 全文") }
-        TextButton(onClick = { open("https://github.com/SagerNet/SagerNet/graphs/contributors") }) { Text("SagerNet 贡献者") }
-        TextButton(onClick = { open("https://github.com/MatsuriDayo/NekoBoxForAndroid/graphs/contributors") }) { Text("NekoBox 贡献者") }
-        TextButton(onClick = { open("https://github.com/MatsuriDayo/sing-box") }) { Text("sing-box 源码及许可证") }
-        TextButton(onClick = { open("https://github.com/MatsuriDayo/libneko") }) { Text("libneko 源码及许可证") }
+        TextButton(shape = ContinuousCorners(18.dp), onClick = { open("https://www.gnu.org/licenses/gpl-3.0.html") }) { Text("GNU GPL v3 全文") }
+        TextButton(shape = ContinuousCorners(18.dp), onClick = { open("https://github.com/SagerNet/SagerNet/graphs/contributors") }) { Text("SagerNet 贡献者") }
+        TextButton(shape = ContinuousCorners(18.dp), onClick = { open("https://github.com/MatsuriDayo/NekoBoxForAndroid/graphs/contributors") }) { Text("NekoBox 贡献者") }
+        TextButton(shape = ContinuousCorners(18.dp), onClick = { open("https://github.com/MatsuriDayo/sing-box") }) { Text("sing-box 源码及许可证") }
+        TextButton(shape = ContinuousCorners(18.dp), onClick = { open("https://github.com/MatsuriDayo/libneko") }) { Text("libneko 源码及许可证") }
     }
 }

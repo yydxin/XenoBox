@@ -56,6 +56,10 @@ class XenoActivity : ComponentActivity() {
         it?.let(model::chooseWallpaper)
     }
 
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) captureQrPhoto() else model.notify("未授予相机权限。可以从文件导入二维码或配置。")
+    }
+
     private val scanPhoto = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { image ->
         if (image != null) lifecycleScope.launch {
             val text = withContext(Dispatchers.Default) {
@@ -77,10 +81,18 @@ class XenoActivity : ComponentActivity() {
     }
 
     private fun scanQr() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            captureQrPhoto()
+        } else cameraPermission.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun captureQrPhoto() {
         try {
             scanPhoto.launch(null)
         } catch (_: ActivityNotFoundException) {
             model.notify("此设备没有可用的相机。")
+        } catch (_: SecurityException) {
+            model.notify("相机当前不可用。请核对系统权限。")
         }
     }
 
