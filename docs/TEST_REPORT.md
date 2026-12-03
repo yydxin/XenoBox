@@ -28,6 +28,7 @@ Cloud 环境没有连接 Android 真机。设备测试源码、APK 编译和签�
 
 - Kotlin、Java、AIDL、Room 生成代码与 Compose 编译通过。Room 2.6 的 KSP2 Java 生成器曾为订阅 DAO 生成不匹配的协程类型，已将数据库查询放在 IO 调度器上，保持异步调用并通过 javac。
 - ARM64 Debug 应用 APK 与 Android 测试 APK 均已构建。应用标识为 io.xenobox.android、版本 0.1.0、最低 API 23、目标 API 35。APK 通过 apksigner v1/v2 校验，内置 ARM64 libgojni.so 的 ELF LOAD 对齐为 16 KiB。
+- 核对最终合并 Manifest。移除 zxing-lite 传递声明的旧通用存储权限，保留二维码图片的系统文件选择。Photo Picker 只授予选中 URI 的访问权。
 - 5 个 JVM 用例全部通过，涵盖离线、成功的双栈与信誉查询、可选信誉调用、接口不可用、限流、错误地址族及超时。
 - 使用导出的 Room v1 SQL 和生成的迁移 SQL 在 SQLite 上重放到 v6，核对全部表的字段并验证样本分组、配置字节和流量记录保留。
 - 通过公开示例地址验证 IPWhois 的国家、地区、ASN 和运营商字段。AbuseIPDB 使用模拟响应测试，未使用真实 API 密钥。
