@@ -84,6 +84,6 @@ jobs:
         with:
           name: XenoBox-Android-device-test
           path: |
-            device-screenshots/*.png
+            device-screenshots/
             app/build/outputs/androidTest-results/connected/**/*.xml
           if-no-files-found: ignore

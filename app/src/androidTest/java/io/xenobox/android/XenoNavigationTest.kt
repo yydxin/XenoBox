@@ -68,7 +68,8 @@ class XenoNavigationTest {
     private fun snapshot(name: String) {
         compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val output = checkNotNull(instrumentation.targetContext.getExternalFilesDir(null))
+        val output = instrumentation.targetContext.filesDir.resolve("screenshots")
+        check(output.isDirectory || output.mkdirs())
         val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
         try {
             output.resolve("$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }

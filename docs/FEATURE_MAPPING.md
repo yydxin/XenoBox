@@ -19,7 +19,7 @@
 | 手动导入各协议 | `ProfileSettingsActivity` 及各协议 Activity | 配置页 → 手动输入 | 原协议 bean；Compose 表单 | 部分协议专有选择器及插件参数尚未覆盖 |
 | 既有节点参数编辑 | `ProfileSettingsActivity` 及各协议 Activity | 高级配置 → 节点参数编辑 | 更新现有 bean，保留未编辑字段、节点 ID 和流量 | 源码；仍缺部分插件专有编辑能力 |
 | 订阅分享与标准链接导出 | `GroupFragment` | 订阅卡菜单 | 原通用订阅链接、标准节点链接；文件由系统写入 | 源码 |
-| 路由规则 | `RouteFragment`、`RouteSettingsActivity` | 设置 → 高级配置 → 路由规则 | 使用原 `RuleEntity` 和 `ProfileManager` | CRUD 静态核对；拖动排序和恢复默认尚未迁移 |
+| 路由规则 | `RouteFragment`、`RouteSettingsActivity` | 设置 → 高级配置 → 路由规则 | 使用原 `RuleEntity` 和 `ProfileManager` | CRUD、上移/下移和恢复默认已实现；设备交互未测 |
 | 路由规则资产 | `AssetsActivity` | 设置 → 高级配置 → 路由规则 → 规则资产 | 原下载服务、路径与四组上游来源 | 源码；下载和导入未测 |
 | 应用允许、排除和本地分类 | `AppManagerActivity`、V1 `ApplicationRepository` | 主页、工具、设置 → 智能应用管理 | 使用现有应用分流键、同一 VPN 列表及 V1 分类 | 源码；真机应用可见范围未测 |
 | DNS、入站、路由及其他全局设置 | `global_preferences.xml`、`SettingsPreferenceFragment` | 设置 → 高级配置 | 沿用原配置键和资源选项 | 源码；部分配置需重连，见已知问题 |
