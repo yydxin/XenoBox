@@ -26,9 +26,14 @@ jobs:
           go-version: '1.25.5'
           cache-dependency-path: libcore/go.sum
       - uses: gradle/actions/setup-gradle@v4
-      - name: Install SDK and NDK
+      - name: Install Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '13114758'
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358'
+      - name: Set NDK path
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          test -f "$ANDROID_HOME/ndk/28.2.13676358/source.properties"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
       - name: Build native core
         env:
