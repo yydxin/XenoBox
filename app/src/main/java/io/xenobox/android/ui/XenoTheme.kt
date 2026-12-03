@@ -88,8 +88,11 @@ fun XenoTheme(prefs: Preferences, onBarsChanged: (Boolean) -> Unit, manualColor:
                 onPrimaryContainer = if (dark) Color.White else Color(0xFF101713),
             )
         }
-        Build.VERSION.SDK_INT >= 31 && prefs.dynamicColor ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        Build.VERSION.SDK_INT >= 31 && prefs.dynamicColor -> {
+            val system = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            // Monet assigns the page and base surface the same tone. Cards use the elevated surface tone.
+            system.copy(surface = system.surfaceContainerHigh, surfaceContainer = system.surfaceContainerHighest)
+        }
         else -> base
     }
     LaunchedEffect(dark) { onBarsChanged(dark) }

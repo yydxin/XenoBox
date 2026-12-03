@@ -53,6 +53,8 @@ class XenoNavigationTest {
         compose.onNodeWithText("主题模式").assertIsDisplayed()
         tab("主页")
         snapshot("05-home-dark")
+        compose.onNodeWithText("今日流量").performScrollTo().assertIsDisplayed()
+        snapshot("06-home-scrolled")
     }
 
     private fun tab(name: String) {

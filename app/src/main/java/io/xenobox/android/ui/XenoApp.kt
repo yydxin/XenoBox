@@ -270,9 +270,12 @@ internal fun Header(title: String, onTheme: () -> Unit, brand: Boolean = false) 
 @Composable
 private fun ThemeButton(onTheme: () -> Unit) {
     IconButton(shape = ContinuousCorners(18.dp), onClick = onTheme) {
-        Text(if (MaterialTheme.colorScheme.background.luminance() < .5f) "☀" else "☾",
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.semantics { contentDescription = "切换深浅主题" })
+        if (MaterialTheme.colorScheme.background.luminance() < .5f) {
+            Icon(painterResource(R.drawable.ic_baseline_wb_sunny_24), "切换深浅主题")
+        } else {
+            Text("☾", style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { contentDescription = "切换深浅主题" })
+        }
     }
 }
 

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Use the same display metrics for all screenshots captured by the device tests.
-adb shell wm size 1080x2400
+adb shell wm size 1080x1920
 adb shell wm density 440
 adb shell cmd uimode night no
 
@@ -19,9 +19,11 @@ if (( result == 0 )); then
   [[ ${#apks[@]} == 1 && ${#tests[@]} == 1 ]]
   adb install -r "${apks[0]}"
   adb install -r "${tests[0]}"
-  adb shell am instrument -w -r -e class io.xenobox.android.XenoNavigationTest     io.xenobox.android.test/androidx.test.runner.AndroidJUnitRunner | tee device-screenshots/instrumentation.txt
+  adb shell pm clear io.xenobox.android
+  adb shell am instrument -w -r -e class io.xenobox.android.XenoNavigationTest \
+    io.xenobox.android.test/androidx.test.runner.AndroidJUnitRunner | tee device-screenshots/instrumentation.txt
   grep -F 'OK (1 test)' device-screenshots/instrumentation.txt
-  for page in 01-home 02-configuration 03-tools 04-settings 05-home-dark; do
+  for page in 01-home 02-configuration 03-tools 04-settings 05-home-dark 06-home-scrolled; do
     adb exec-out run-as io.xenobox.android cat "files/screenshots/$page.png" > "device-screenshots/$page.png"
     test -s "device-screenshots/$page.png"
   done
