@@ -19,3 +19,21 @@
 1. 在未改动的 checkout 执行 `./gradlew --no-daemon :app:assembleDebug`。Gradle Wrapper 下载 8.10.2 时报告 `java.net.ConnectException: Connection refused`。
 2. 使用 Cloud 网络权限下载并核对正确的 Gradle 版本，然后在未改动的 checkout 经 HTTPS 代理重试 `:app:assembleOssDebug`。详见 [测试报告](TEST_REPORT.md)。
 3. 纯净检出中缺少 `app/libs/libcore.aar`，不会由 Android assemble 任务自动生成。单独执行原脚本的源码准备入口在 SDK 初始化前报告 `Error: NDK not found.`。用显式 SDK、NDK、Go 路径与固定依赖提交建立后续可复现构建。
+
+## 第二版重构审计
+
+基线为现有 XenoBox 主分支 `7538ef8` 和原版 NekoBox `5768494`。V1 ARM64 应用 APK、JUnit 任务和设备测试 APK 构建均成功，编译使用 Gradle 8.13、AGP 8.12.3、Kotlin 2.2.21、JDK 21、compile SDK 36、target SDK 35、min SDK 23、NDK 28.2.13676358 和 Go 1.25.5。原版尝试在独立的原版工作树中使用 Gradle 8.10.2 和同一套兼容的、此前按原 Go 源码构建的 AAR。具体结果见测试报告。
+
+| 范围 | 源码发现及现有问题 |
+| --- | --- |
+| 启动与主题 | V1 `XenoActivity` 启动 `XenoApp`。透明 Scaffold 外的背景使用 Box，上层没有显式向无容器文字提供 `LocalContentColor`。部分标题因此可继承默认黑色。 |
+| 界面入口 | V1 配置页将高级配置回调指向 NekoBox 的 `MainActivity`。Manifest 深链接、系统快捷方式及通知还有各自的旧 Activity 路径。 |
+| 主题与尺寸 | V1 使用绿色回退色、普通圆角、不同的各页面边距与独立统计页。V2 原型为蓝色回退、四个项目（主页、配置、工具、设置）、16dp 横向间距、浮动导航与同套连续轮廓。 |
+| Insets 与导航 | V1 配置页使用普通滚动列汇集所有节点，切页统一重置位置。导航和内容共用 Scaffold inset，但页分支分散滚动布局与边距。 |
+| VPN 和连接测试 | `SagerConnection` 监听 `:bg` 的 BaseService AIDL。已运行连接的探测由 `ISagerNetService.urlTest` 调用核心。原版分组 URL Test 使用 `bg/proto/UrlTest`；TCPing 在 `ConfigurationFragment.pingTest` 绑定底层网络 socket。 |
+| 配置和分组 | `ProxyEntity`、`ProxyGroup`、`SubscriptionBean` 与 `RuleEntity` 由 Room 和 Kryo 保存。V1 `ProfileRepository` 把全部分组扁平化，缺少编辑、分组订阅和导出。既有数据库文件名与版本继续沿用。 |
+| 订阅统计与更新 | `GroupUpdater` 和 `RawUpdater` 执行下载合并，订阅匹配使用服务端名称、序列化 bean 和协议。配额字段来自 `Subscription-Userinfo`。原版没有统一重置周期字段。不得通过节点名称猜测配额或批量删除节点。 |
+| 导出和排序 | 分享订阅使用 `ProxyGroup.toUniversalLink`，导出节点使用标准节点链接列表。排序为原始、名称、延迟；不可用配置取自已测且失败的状态。 |
+| 原版设置 | `global_preferences.xml` 提供设置键、文案和可用值，`SettingsPreferenceFragment` 负责配置的重载及权限等副作用。规则、资产和选应用另有 Activity。 |
+| 品牌资源 | 原版仓库包含 `mipmap/ic_launcher` 及纸飞机 `ic_service_idle`、`ic_service_busy`。已核对原版提交和项目 GPL 授权声明，未找到图标路径专属许可文件。V2 沿用原图和版权署名。独立的 `libneko` 许可情况见第三方说明。 |
+| 工具与个性化 | V1 的 IP 仓储、系统照片选择、Coil 壁纸、系统悬浮胶囊、流量历史和应用分类已有真实数据或持久化。新页面应复用这些服务。 |
