@@ -2,9 +2,9 @@ package io.xenobox.android.ui
 
 import android.os.Build
 import android.widget.ImageView
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,12 +13,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
@@ -28,7 +29,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -37,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -48,6 +56,7 @@ import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.bg.BaseService
 import io.xenobox.android.XenoViewModel
+import io.xenobox.android.Latency
 import io.xenobox.android.data.*
 import java.text.NumberFormat
 import java.time.ZoneId
@@ -56,13 +65,14 @@ import kotlin.math.roundToInt
 
 private enum class Tab(val title: String, val icon: ImageVector) {
     Home("主页", Icons.Default.Home), Config("配置", Icons.Default.List),
-    Stats("统计", Icons.Default.DateRange), Settings("设置", Icons.Default.Settings)
+    Tools("工具", Icons.Default.Build), Settings("设置", Icons.Default.Settings)
 }
 
 private enum class Detail(val title: String) {
-    Ip("IP 质量检测"), Wallpaper("自定义壁纸"), Appearance("外观与主题"), Capsule("灵动胶囊"),
-    Apps("应用管理"), IpSettings("IP 检测设置"), Privacy("数据与隐私"), Diagnostics("日志与诊断"),
-    About("关于 XenoBox"), Licenses("开源许可证")
+    Ip("IP 纯净度检测"), Wallpaper("自定义壁纸"), Appearance("外观与主题"), Capsule("灵动胶囊"),
+    Apps("智能应用管理"), IpSettings("IP 检测设置"), Privacy("数据与隐私"), Diagnostics("日志与诊断"),
+    About("关于 XenoBox"), Licenses("开源许可证"), Advanced("高级配置"), Data("数据管理"),
+    Network("网络诊断"), Speed("网络测速"), Logs("运行日志"), Backup("本地备份")
 }
 
 @Composable
@@ -72,26 +82,53 @@ fun XenoApp(
     setCapsule: (Boolean) -> Unit,
     allowNotifications: () -> Unit,
     pickPhoto: () -> Unit,
-    openAdvanced: () -> Unit,
+    scanQr: () -> Unit,
+    importFile: () -> Unit,
+    exportFile: (io.xenobox.android.ConfigExport) -> Unit,
     openLink: (String) -> Unit,
     onBarsChanged: (Boolean) -> Unit,
 ) {
     val prefs by model.appearance.state.collectAsStateWithLifecycle()
+    val manualColor by model.v2Preferences.manualColor.collectAsStateWithLifecycle(null)
     val status by model.network.status.collectAsStateWithLifecycle()
-    val profiles by model.profiles.collectAsStateWithLifecycle()
+    val events by model.network.events.collectAsStateWithLifecycle()
+    val groups by model.groups.collectAsStateWithLifecycle()
+    val selected by model.selected.collectAsStateWithLifecycle()
     val usage by model.usage.collectAsStateWithLifecycle()
     val device by model.device.collectAsStateWithLifecycle()
     val message by model.message.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
-    var detail by rememberSaveable { mutableStateOf<Detail?>(null) }
+    val latency by model.latency.collectAsStateWithLifecycle()
+    val pendingImport by model.pendingImport.collectAsStateWithLifecycle()
+    val openConfigs by model.openConfigs.collectAsStateWithLifecycle()
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    val detail = Detail.entries.firstOrNull { it.name == route }
+    var lastTab by rememberSaveable { mutableStateOf(Tab.Home) }
     val snackbar = remember { SnackbarHostState() }
 
-    fun goBack() {
-        if (detail == Detail.Ip) model.cancelLookup()
-        if (detail != null) detail = null else tab = Tab.Home
+    fun switchTab(tab: Tab) {
+        nav.navigate(tab.name) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
     }
+    fun open(detail: Detail) { nav.navigate(detail.name) { launchSingleTop = true } }
 
-    BackHandler(detail != null || tab != Tab.Home, onBack = ::goBack)
+    LaunchedEffect(route) {
+        Tab.entries.find { it.name == route }?.let { lastTab = it }
+        if (route != Detail.Ip.name) model.cancelLookup()
+    }
+    LaunchedEffect(openConfigs) {
+        if (openConfigs) {
+            switchTab(Tab.Config)
+            model.dismissConfigurationRequest()
+        }
+    }
+    LaunchedEffect(pendingImport) {
+        if (pendingImport != null && route != Tab.Config.name) switchTab(Tab.Config)
+    }
     LaunchedEffect(message) {
         message?.let {
             snackbar.showSnackbar(it)
@@ -99,57 +136,97 @@ fun XenoApp(
         }
     }
 
-    XenoTheme(prefs, onBarsChanged) {
+    XenoTheme(prefs, onBarsChanged, manualColor) {
         val colors = MaterialTheme.colorScheme
+        val dark = LocalContentColor.current.luminance() > .5f
+        val switchTheme = {
+            model.appearance.update { it.copy(theme = if (dark) ThemeMode.Light else ThemeMode.Dark) }
+        }
         Box(Modifier.fillMaxSize().background(colors.background)) {
             Wallpaper(model.appearance, prefs, colors.background, Modifier.matchParentSize())
-            if (prefs.wallpaper != null) {
-                Box(Modifier.matchParentSize().background(colors.background.copy(alpha = 0.32f)))
-            }
+            if (prefs.wallpaper != null) Box(Modifier.matchParentSize().background(colors.background.copy(alpha = .32f)))
             Scaffold(
-                modifier = Modifier.fillMaxSize(),
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets.safeDrawing,
-                topBar = {
-                    if (detail != null) {
-                        DetailBar(detail?.title.orEmpty(), ::goBack)
-                    }
-                },
-                bottomBar = { if (detail == null) FloatingNavigation(tab) { tab = it } },
+                topBar = { if (detail != null) DetailBar(detail.title, { nav.popBackStack() }, switchTheme) },
+                bottomBar = { FloatingNavigation(lastTab, ::switchTab) },
                 snackbarHost = { SnackbarHost(snackbar) },
             ) { insets ->
-                val area = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
-                val opacity = if (prefs.wallpaper != null) prefs.opacity.coerceIn(0.78f, 1f) else 1f
-                if (detail == Detail.Apps) {
-                    AppsPage(model, device, area, opacity)
-                } else {
-                    val scroll = rememberScrollState()
-                    val screenKey = detail?.name ?: tab.name
-                    LaunchedEffect(screenKey) { scroll.scrollTo(0) }
-                    Column(
-                        area.verticalScroll(scroll).widthIn(max = 780.dp)
-                            .padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 22.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                val opacity = if (prefs.wallpaper != null) prefs.opacity.coerceIn(.78f, 1f) else 1f
+                Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets), contentAlignment = Alignment.TopCenter) {
+                    NavHost(
+                        navController = nav,
+                        startDestination = Tab.Home.name,
+                        modifier = Modifier.widthIn(max = 430.dp).fillMaxSize(),
+                        enterTransition = { fadeIn() },
+                        exitTransition = { fadeOut() },
                     ) {
-                        when (detail) {
-                            Detail.Ip -> IpPage(model, prefs, opacity)
-                            Detail.Wallpaper -> WallpaperPage(model, prefs, opacity, pickPhoto)
-                            Detail.Appearance -> AppearancePage(model, prefs, opacity)
-                            Detail.Capsule -> CapsulePage(prefs, setCapsule, allowNotifications, opacity)
-                            Detail.IpSettings -> IpSettings(model, prefs, openLink, opacity)
-                            Detail.Privacy -> PrivacyPage(opacity)
-                            Detail.Diagnostics -> DiagnosticsPage(model, status, device, profiles?.size, opacity)
-                            Detail.About -> AboutPage({ detail = Detail.Licenses }, openLink, opacity)
-                            Detail.Licenses -> LicensesPage(openLink, opacity)
-                            Detail.Apps -> Unit
-                            null -> when (tab) {
-                                Tab.Home -> HomePage(
-                                    status, profiles?.firstOrNull { it.selected }, usage, device, opacity,
-                                    toggleConnection, { detail = Detail.Ip }, { tab = Tab.Config },
-                                )
-                                Tab.Config -> ProfilesPage(model, profiles, status, openAdvanced, opacity)
-                                Tab.Stats -> StatsPage(status, usage, { model.clearHistory() }, opacity)
-                                Tab.Settings -> SettingsPage({ detail = it }, opacity)
+                        composable(Tab.Home.name) {
+                            ScrollPage {
+                                Header("XenoBox", switchTheme, brand = true)
+                                HomePage(status, groups.firstOrNull { g -> g.nodes.any { it.id == selected } },
+                                    selected, usage, device, latency, opacity, toggleConnection,
+                                    model::testConnection, { switchTab(Tab.Config) }, { open(Detail.Apps) })
+                            }
+                        }
+                        composable(Tab.Config.name) {
+                            ConfigurationPage(model, status, opacity, scanQr, importFile, exportFile)
+                        }
+                        composable(Tab.Tools.name) {
+                            ScrollPage {
+                                Header("工具", switchTheme)
+                                Text("网络检测", color = colors.primary, style = MaterialTheme.typography.labelMedium)
+                                ActionRow("IP 纯净度检测", "IP 信誉、风险与网络归属", opacity) { open(Detail.Ip) }
+                                val sections = listOf(Detail.Network, Detail.Speed, Detail.Apps, Detail.Logs)
+                                sections.chunked(2).forEach { row ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        row.forEach { item ->
+                                            Box(Modifier.weight(1f)) { ActionRow(item.title, null, opacity) { open(item) } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        composable(Tab.Settings.name) {
+                            ScrollPage {
+                                Header("设置", switchTheme)
+                                SettingsPage({ open(it) }, opacity)
+                            }
+                        }
+                        Detail.entries.forEach { screen ->
+                            composable(screen.name) {
+                                if (screen == Detail.Apps) {
+                                    AppsPage(model, device, Modifier.fillMaxSize(), opacity)
+                                } else ScrollPage {
+                                    when (screen) {
+                                        Detail.Ip -> IpPage(model, prefs, opacity)
+                                        Detail.Wallpaper -> WallpaperPage(model, prefs, opacity, pickPhoto)
+                                        Detail.Appearance -> {
+                                            AppearancePage(model, prefs, opacity)
+                                            ManualPalette(manualColor, model::setManualColor, opacity)
+                                        }
+                                        Detail.Capsule -> CapsulePage(prefs, setCapsule, allowNotifications, opacity)
+                                        Detail.IpSettings -> IpSettings(model, prefs, openLink, opacity)
+                                        Detail.Privacy -> {
+                                            PrivacyPage(opacity)
+                                            ActionRow("IP 检测设置", null, opacity) { open(Detail.IpSettings) }
+                                            ActionRow("通知权限", null, opacity, allowNotifications)
+                                        }
+                                        Detail.Diagnostics -> DiagnosticsPage(model, status, device, groups.sumOf { it.nodes.size }, opacity)
+                                        Detail.About -> AboutPage({ open(Detail.Licenses) }, openLink, opacity)
+                                        Detail.Licenses -> LicensesPage(openLink, opacity)
+                                        Detail.Advanced -> AdvancedSettingsPage(model, opacity, { open(Detail.Apps) })
+                                        Detail.Data -> {
+                                            ActionRow("本地备份", "导出或恢复配置、规则及网络设置", opacity) { open(Detail.Backup) }
+                                            StatsPage(status, usage, { model.clearHistory() }, opacity)
+                                        }
+                                        Detail.Backup -> BackupPage(model, opacity)
+                                        Detail.Network -> NetworkDiagnosticsPage(model, device, latency, opacity)
+                                        Detail.Speed -> SpeedTestPage(opacity)
+                                        Detail.Logs -> ServiceLogPage(status, device, events, opacity)
+                                        Detail.Apps -> Unit
+                                    }
+                                }
                             }
                         }
                     }
@@ -159,9 +236,40 @@ fun XenoApp(
     }
 }
 
+@Composable
+internal fun ScrollPage(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
+}
+
+@Composable
+internal fun Header(title: String, onTheme: () -> Unit, brand: Boolean = false) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (brand) {
+            Image(painterResource(R.mipmap.ic_launcher_foreground), null, Modifier.size(42.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(title, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        ThemeButton(onTheme)
+    }
+}
+
+@Composable
+private fun ThemeButton(onTheme: () -> Unit) {
+    IconButton(onClick = onTheme) {
+        Text(if (MaterialTheme.colorScheme.background.luminance() < .5f) "☀" else "☾",
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.semantics { contentDescription = "切换深浅主题" })
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailBar(title: String, onBack: () -> Unit) {
+private fun DetailBar(title: String, onBack: () -> Unit, onTheme: () -> Unit) {
     TopAppBar(
         title = { Text(title) },
         navigationIcon = {
@@ -169,33 +277,47 @@ private fun DetailBar(title: String, onBack: () -> Unit) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
             }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+        actions = { ThemeButton(onTheme) },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background,
+            titleContentColor = MaterialTheme.colorScheme.onBackground,
+        ),
     )
 }
 
 @Composable
 private fun FloatingNavigation(selected: Tab, onSelect: (Tab) -> Unit) {
     Box(
-        Modifier.fillMaxWidth().windowInsetsPadding(
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-        ).padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shadowElevation = 5.dp,
-        ) {
-            Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+        val colors = MaterialTheme.colorScheme
+        Surface(Modifier.widthIn(max = 398.dp).fillMaxWidth(), shape = ContinuousCorners(40.dp),
+            color = colors.surfaceContainer, contentColor = colors.onSurface, shadowElevation = 5.dp) {
+            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 Tab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = tab == selected,
-                        onClick = { onSelect(tab) },
-                        icon = { Icon(tab.icon, contentDescription = null) },
-                        label = { Text(tab.title) },
-                        modifier = Modifier.heightIn(min = 60.dp),
-                    )
+                    val current = tab == selected
+                    Surface(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        onClick = { onSelect(tab) }, shape = ContinuousCorners(24.dp),
+                        color = Color.Transparent, contentColor = colors.onSurface,
+                    ) {
+                        Column(
+                            Modifier.semantics { this.selected = current }.padding(vertical = 3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Surface(shape = ContinuousCorners(20.dp),
+                                color = if (current) colors.primary else Color.Transparent,
+                                contentColor = if (current) colors.onPrimary else colors.onSurfaceVariant) {
+                                Box(Modifier.size(width = 52.dp, height = 28.dp), contentAlignment = Alignment.Center) {
+                                    Icon(tab.icon, null, Modifier.size(22.dp))
+                                }
+                            }
+                            Text(tab.title, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
             }
         }
@@ -203,97 +325,98 @@ private fun FloatingNavigation(selected: Tab, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun Title(value: String) {
-    Text(value, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+internal fun Title(value: String) {
+    Text(value, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
 }
 
 @Composable
-private fun Panel(
+internal fun Panel(
     opacity: Float,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
         modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = ContinuousCorners(24.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = opacity),
-        tonalElevation = 2.dp,
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 
 @Composable
-private fun Supporting(text: String) {
+internal fun Supporting(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
 private fun HomePage(
-    status: ConnectionStatus,
-    profile: ProfileSummary?,
-    usage: UsageSummary?,
-    device: DeviceNetwork,
-    opacity: Float,
-    toggle: () -> Unit,
-    ip: () -> Unit,
-    configure: () -> Unit,
+    status: ConnectionStatus, group: ConfigurationGroup?, selected: Long, usage: UsageSummary?,
+    device: DeviceNetwork, latency: Latency, opacity: Float, toggle: () -> Unit,
+    test: () -> Unit, configure: () -> Unit, manageApps: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Image(painterResource(R.drawable.xeno_mark), null, Modifier.size(40.dp))
-        Title("XenoBox")
-    }
     val colors = MaterialTheme.colorScheme
-    val background by animateColorAsState(
-        if (status.state.connected) colors.primaryContainer else colors.surfaceContainer,
-        label = "连接状态颜色",
-    )
-    Surface(
-        shape = RoundedCornerShape(30.dp),
-        color = background,
-        contentColor = if (status.state.connected) colors.onPrimaryContainer else colors.onSurface,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Supporting(device.label)
-            AnimatedContent(status.label, label = "连接状态") { label ->
-                Text(label, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-            }
-            status.issue?.let { issue ->
-                Text(
-                    issue,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = colors.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            ConnectionButton(status = status, onClick = toggle)
+    Panel(opacity) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Supporting("◉ ${device.label}")
+            Supporting(if (status.state.connected) "运行中" else status.label)
+        }
+        AnimatedContent(status.label, label = "连接状态") { label ->
+            Text(label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        }
+        status.issue?.let { issue ->
+            Text(issue, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = colors.error, style = MaterialTheme.typography.bodyMedium)
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            ConnectionButton(status, large = true, onClick = toggle)
         }
     }
-    ActionRow("IP 质量检测", "查看公网地址、网络归属与信誉数据", opacity, ip)
-    Panel(opacity) {
-        Text("实时速率", style = MaterialTheme.typography.titleMedium)
-        MetricPair("上传", "下载", rate(status.uploadRate, status), rate(status.downloadRate, status))
+    Surface(onClick = test, enabled = latency != Latency.Running, modifier = Modifier.fillMaxWidth(),
+        shape = ContinuousCorners(28.dp), color = colors.surface.copy(alpha = opacity), contentColor = colors.onSurface) {
+        Row(Modifier.padding(16.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("⌁", color = colors.primary, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("连接测试", fontWeight = FontWeight.SemiBold)
+                Supporting("点击检测连接延迟")
+            }
+            Text(when (latency) {
+                Latency.NotTested -> "— ms"
+                Latency.Running -> "正在测试"
+                is Latency.Measured -> "${latency.millis} ms"
+                is Latency.Failed -> latency.title
+            }, color = colors.primary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
     }
-    Panel(opacity) {
-        Text("当前配置", style = MaterialTheme.typography.titleMedium)
-        Text(status.profile ?: profile?.name ?: "尚未选择配置")
-        profile?.let { Supporting(it.type) }
-        TextButton(onClick = configure) { Text("管理配置") }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Panel(opacity, Modifier.weight(1f)) {
+            Supporting("↓ 下载速率")
+            Text(rate(status.downloadRate, status), style = MaterialTheme.typography.headlineSmall)
+        }
+        Panel(opacity, Modifier.weight(1f)) {
+            Supporting("↑ 上传速率")
+            Text(rate(status.uploadRate, status), style = MaterialTheme.typography.headlineSmall)
+        }
     }
+    val profile = group?.nodes?.firstOrNull { it.id == selected }
+    ActionRow("当前配置", if (profile == null) "尚未选择配置" else "${group?.name.orEmpty()} · ${profile.name}", opacity, configure)
+    ActionRow("智能应用管理", "应用识别与网络状态", opacity, manageApps)
     Panel(opacity) {
-        Text("今日流量", style = MaterialTheme.typography.titleMedium)
-        MetricPair("上传", "下载", usage?.today?.uploaded?.let(::formatBytes) ?: "—", usage?.today?.downloaded?.let(::formatBytes) ?: "—")
+        Text("今日流量", fontWeight = FontWeight.SemiBold)
+        MetricPair("下载流量", "上传流量", usage?.today?.downloaded?.let(::formatBytes) ?: "—",
+            usage?.today?.uploaded?.let(::formatBytes) ?: "—")
     }
 }
 
 @Composable
-private fun ActionRow(title: String, summary: String?, opacity: Float, action: () -> Unit) {
+internal fun ActionRow(title: String, summary: String?, opacity: Float, action: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface.copy(alpha = opacity),
-        shape = RoundedCornerShape(20.dp),
-        tonalElevation = 1.dp,
+        shape = ContinuousCorners(20.dp),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         onClick = action,
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -321,68 +444,8 @@ private fun MetricPair(a: String, b: String, av: String, bv: String) {
 }
 
 @Composable
-private fun ProfilesPage(model: XenoViewModel, profiles: List<ProfileSummary>?, status: ConnectionStatus, advanced: () -> Unit, opacity: Float) {
-    var importing by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
-    val working by model.importing.collectAsStateWithLifecycle()
-    Title("配置")
-    if (status.state.started) Supporting("连接运行时，断开后可切换配置。")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { importing = true }, enabled = !working) { Text(if (working) "导入中" else "粘贴导入") }
-        OutlinedButton(onClick = advanced) { Text("高级配置") }
-    }
-    when {
-        profiles == null -> Supporting("正在读取配置…")
-        profiles.isEmpty() -> Panel(opacity) {
-            Text("尚无网络配置")
-            Supporting("粘贴已有配置链接，或使用高级配置创建配置、管理订阅和路由规则。")
-        }
-        else -> profiles.forEach { profile ->
-            key(profile.id) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = opacity),
-                ) {
-                    Row(
-                        modifier = Modifier.selectable(
-                            selected = profile.selected, enabled = !status.state.started, role = Role.RadioButton,
-                            onClick = { model.selectProfile(profile.id) },
-                        ).padding(horizontal = 14.dp, vertical = 8.dp).heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(profile.selected, onClick = null, enabled = !status.state.started)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(profile.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Supporting(profile.type)
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if (importing) AlertDialog(
-        onDismissRequest = { importing = false; text = "" },
-        title = { Text("导入网络配置") },
-        text = {
-            OutlinedTextField(text, { if (it.length <= 256_000) text = it }, label = { Text("配置链接或内容") }, minLines = 3)
-        },
-        confirmButton = {
-            TextButton(enabled = text.isNotBlank(), onClick = {
-                model.importProfiles(text)
-                text = ""
-                importing = false
-            }) { Text("导入") }
-        },
-        dismissButton = { TextButton(onClick = { importing = false; text = "" }) { Text("取消") } },
-    )
-}
-
-@Composable
 private fun StatsPage(status: ConnectionStatus, usage: UsageSummary?, clear: () -> Unit, opacity: Float) {
     var confirm by rememberSaveable { mutableStateOf(false) }
-    Title("统计")
     Panel(opacity) {
         Text("实时速率", style = MaterialTheme.typography.titleMedium)
         MetricPair("上传", "下载", rate(status.uploadRate, status), rate(status.downloadRate, status))
@@ -419,18 +482,31 @@ private fun StatsPage(status: ConnectionStatus, usage: UsageSummary?, clear: () 
 
 @Composable
 private fun SettingsPage(open: (Detail) -> Unit, opacity: Float) {
-    Title("设置")
     listOf(
-        Detail.Appearance, Detail.Wallpaper, Detail.Capsule, Detail.Apps, Detail.IpSettings,
-        Detail.Privacy, Detail.Diagnostics, Detail.About, Detail.Licenses,
-    ).forEach { item -> ActionRow(item.title, null, opacity) { open(item) } }
+        "个性化" to listOf(Detail.Appearance, Detail.Wallpaper, Detail.Capsule),
+        "功能管理" to listOf(Detail.Apps, Detail.Advanced, Detail.Data),
+        "系统与隐私" to listOf(Detail.Privacy, Detail.Diagnostics),
+        "关于" to listOf(Detail.About, Detail.Licenses),
+    ).forEach { (title, entries) ->
+        Text(title, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+        Panel(opacity) {
+            entries.forEachIndexed { index, entry ->
+                if (index != 0) HorizontalDivider()
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open(entry) },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(entry.title, Modifier.weight(1f))
+                    Text("›")
+                }
+            }
+        }
+    }
 }
 
 private fun rate(value: Long, status: ConnectionStatus) = if (status.state.connected) formatRate(value) else "—"
 
 fun formatRate(value: Long): String = "${formatBytes(value)}/s"
 
-private fun formatBytes(value: Long): String {
+internal fun formatBytes(value: Long): String {
     val units = listOf("B", "KB", "MB", "GB", "TB")
     var scaled = value.coerceAtLeast(0).toDouble()
     var index = 0
@@ -478,7 +554,7 @@ private fun WallpaperPage(model: XenoViewModel, prefs: Preferences, opacity: Flo
             Surface(
                 modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
                 color = colors.surface.copy(alpha = opacity),
-                shape = RoundedCornerShape(14.dp),
+                shape = ContinuousCorners(14.dp),
             ) {
                 Text("实时预览", Modifier.padding(12.dp))
             }
@@ -513,7 +589,7 @@ private fun PreferenceSlider(label: String, value: Float, range: ClosedFloatingP
 }
 
 @Composable
-private fun SettingSwitch(
+internal fun SettingSwitch(
     title: String,
     summary: String?,
     checked: Boolean,
@@ -575,7 +651,7 @@ private fun AppsPage(model: XenoViewModel, device: DeviceNetwork, modifier: Modi
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = opacity),
-                shape = RoundedCornerShape(18.dp),
+                shape = ContinuousCorners(18.dp),
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     AndroidView(
@@ -628,6 +704,7 @@ private fun IpPage(model: XenoViewModel, prefs: Preferences, opacity: Float) {
     val report by model.report.collectAsStateWithLifecycle()
     var key by remember { mutableStateOf("") }
     Panel(opacity) {
+        Supporting("IP 纯净度没有统一的行业评分标准。信誉数据来自具体的报告服务。")
         Supporting("检测时向 ipify 发送公网地址查询，并向 IPWhois 查询检测到的地址。检测结果在当前应用会话内显示。")
         if (prefs.reputation) {
             OutlinedTextField(
@@ -739,7 +816,7 @@ private fun DiagnosticsPage(model: XenoViewModel, status: ConnectionStatus, devi
 private fun AboutPage(licenses: () -> Unit, open: (String) -> Unit, opacity: Float) {
     Panel(opacity) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Image(painterResource(R.drawable.xeno_mark), null, Modifier.size(46.dp))
+            Image(painterResource(R.mipmap.ic_launcher_foreground), null, Modifier.size(46.dp))
             Text("XenoBox ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.headlineSmall)
         }
         Supporting("免费、开源的 Android 网络管理工具。XenoBox 是基于 NekoBox for Android 和 SagerNet 的独立项目。")

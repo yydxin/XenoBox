@@ -23,7 +23,7 @@ import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.getColorAttr
 import io.nekohasekai.sagernet.ktx.runOnMainDispatcher
-import io.nekohasekai.sagernet.ui.SwitchActivity
+import io.xenobox.android.XenoActivity
 import io.nekohasekai.sagernet.utils.Theme
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -164,7 +164,7 @@ class ServiceNotification(
 
             val switchAction = NotificationCompat.Action.Builder(
                 0, service.getString(R.string.action_switch), PendingIntent.getActivity(
-                    service, 0, Intent(service, SwitchActivity::class.java), flags
+                    service, 0, Intent(service, XenoActivity::class.java).setAction("io.xenobox.android.CONFIGURATION"), flags
                 )
             ).setShowsUserInterface(false).build()
             it.addAction(switchAction)

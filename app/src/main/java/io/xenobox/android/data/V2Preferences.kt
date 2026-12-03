@@ -34,4 +34,10 @@ class V2Preferences(context: Context) {
             if (value.isBlank()) prefs.remove(key) else prefs[key] = value
         }
     }
+
+    suspend fun clearAliases() {
+        store.edit { values ->
+            values.asMap().keys.filter { it.name.startsWith("profile_name_") }.forEach { values.remove(it) }
+        }
+    }
 }

@@ -2,7 +2,7 @@ name: XenoBox Android
 
 on:
   push:
-    branches: [main]
+    branches: [main, xenobox-v2]
   pull_request:
   workflow_dispatch:
 
@@ -53,4 +53,37 @@ jobs:
         with:
           name: XenoBox-JVM-test-results
           path: app/build/test-results/testOssDebugUnitTest/*.xml
+          if-no-files-found: ignore
+      - name: Run Android Lint
+        run: ./gradlew --no-daemon --max-workers=3 :app:lintOssDebug
+      - name: Upload Android Lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: XenoBox-Android-Lint
+          path: app/build/reports/lint-results-ossDebug.*
+          if-no-files-found: ignore
+      - name: Enable emulator acceleration
+        if: success() || failure()
+        run: |
+          echo 'SUBSYSTEM=="misc", KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Compose device tests on Android 14
+        if: (success() || failure()) && hashFiles('app/build/outputs/apk/oss/debug/*.apk') != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash buildScript/xenobox-emulator-test.sh
+      - name: Capture files from the emulator
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: XenoBox-Android-device-test
+          path: |
+            device-screenshots/*.png
+            app/build/outputs/androidTest-results/connected/**/*.xml
           if-no-files-found: ignore

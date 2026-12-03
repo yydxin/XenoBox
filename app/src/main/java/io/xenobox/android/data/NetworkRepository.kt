@@ -13,6 +13,9 @@ import io.nekohasekai.sagernet.bg.SagerConnection
 import io.nekohasekai.sagernet.database.DataStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 data class ConnectionStatus(
     val state: BaseService.State = BaseService.State.Idle,
@@ -36,6 +39,14 @@ data class DeviceNetwork(val online: Boolean, val label: String)
 class NetworkRepository(private val context: Context) : SagerConnection.Callback {
     private val mutable = MutableStateFlow(ConnectionStatus())
     val status = mutable.asStateFlow()
+    private val mutableEvents = MutableStateFlow<List<String>>(emptyList())
+    val events = mutableEvents.asStateFlow()
+
+    private fun record(status: ConnectionStatus) {
+        val time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+        val event = status.issue ?: status.label
+        mutableEvents.update { (it + "$time  $event").takeLast(50) }
+    }
     private val connection = SagerConnection(SagerConnection.CONNECTION_ID_XENO)
     private val consumers = mutableSetOf<Any>()
     private var mode: String? = null
@@ -82,6 +93,7 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
 
     fun showIssue(message: String) {
         mutable.value = mutable.value.copy(issue = message)
+        record(mutable.value)
     }
 
     fun clearIssue() {
@@ -102,6 +114,7 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
         } else {
             mutable.value = ConnectionStatus(state, issue = issue)
         }
+        if (previous.state != state || previous.issue != issue) record(mutable.value)
     }
 
     override fun missingPlugin(profileName: String, pluginName: String) {
@@ -122,6 +135,7 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
         val previous = mutable.value
         val issue = previous.issue ?: if (previous.state.canStop) "网络服务意外断开。请重试连接。" else null
         mutable.value = ConnectionStatus(issue = issue)
+        if (previous.state.canStop) record(mutable.value)
     }
 
     override fun cbSpeedUpdate(stats: SpeedDisplayData) {

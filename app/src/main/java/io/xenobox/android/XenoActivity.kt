@@ -17,9 +17,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
+import com.king.zxing.util.CodeUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.core.content.ContextCompat
 import io.nekohasekai.sagernet.bg.BaseService
-import io.nekohasekai.sagernet.ui.MainActivity
 import io.xenobox.android.capsule.CapsuleService
 import io.xenobox.android.ui.XenoApp
 
@@ -52,9 +56,50 @@ class XenoActivity : ComponentActivity() {
         it?.let(model::chooseWallpaper)
     }
 
+    private val scanPhoto = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { image ->
+        if (image != null) lifecycleScope.launch {
+            val text = withContext(Dispatchers.Default) {
+                runCatching { CodeUtils.parseCodeResult(image)?.text }.getOrNull()
+            }
+            if (text.isNullOrBlank()) model.notify("未识别到二维码。请对焦后重试。")
+            else model.parseConfiguration(text)
+        }
+    }
+
+    private val importDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(model::parseConfigurationFile)
+    }
+
+    private val exportDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val export = model.takeFileExport()
+        if (uri != null && export != null) model.saveExportFile(uri, export)
+        model.dismissExport()
+    }
+
+    private fun scanQr() {
+        try {
+            scanPhoto.launch(null)
+        } catch (_: ActivityNotFoundException) {
+            model.notify("此设备没有可用的相机。")
+        }
+    }
+
+    private fun handleIntent(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let { model.parseConfiguration(it) }
+        if (intent.action == "io.xenobox.android.SCAN") scanQr()
+        if (intent.action == "io.xenobox.android.CONFIGURATION") model.requestConfiguration()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
             XenoApp(
                 model = model,
@@ -62,7 +107,12 @@ class XenoActivity : ComponentActivity() {
                 setCapsule = ::setCapsule,
                 allowNotifications = ::allowNotifications,
                 pickPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                openAdvanced = { startActivity(Intent(this, MainActivity::class.java)) },
+                scanQr = ::scanQr,
+                importFile = { importDocument.launch(arrayOf("*/*")) },
+                exportFile = { export ->
+                    model.stageFileExport(export)
+                    exportDocument.launch("xenobox-config.txt")
+                },
                 openLink = ::openLink,
                 onBarsChanged = { dark ->
                     val bars = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
@@ -95,7 +145,7 @@ class XenoActivity : ComponentActivity() {
             model.network.stop()
             return
         }
-        if (model.profiles.value?.none { it.selected } != false) {
+        if (model.groups.value.none { group -> group.nodes.any { it.id == model.selected.value } }) {
             model.notify("请先在配置页导入或选择一个配置。")
             return
         }

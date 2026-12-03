@@ -91,21 +91,6 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
-        </activity>
-        <service
-            android:name="io.xenobox.android.capsule.CapsuleService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-enabled interactive network and VPN status overlay" />
-        </service>
-
-        <activity
-            android:name="io.nekohasekai.sagernet.ui.MainActivity"
-            android:configChanges="uiMode"
-            android:exported="true"
-            android:theme="@style/Theme.Start">
             <intent-filter android:label="@string/subscription_import">
                 <action android:name="android.intent.action.VIEW" />
 
@@ -151,6 +136,21 @@
 
             </intent-filter>
 
+        </activity>
+        <service
+            android:name="io.xenobox.android.capsule.CapsuleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled interactive network and VPN status overlay" />
+        </service>
+
+        <activity
+            android:name="io.nekohasekai.sagernet.ui.MainActivity"
+            android:configChanges="uiMode"
+            android:exported="false"
+            android:theme="@style/Theme.Start">
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />

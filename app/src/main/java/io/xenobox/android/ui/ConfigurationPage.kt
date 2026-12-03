@@ -1,0 +1,404 @@
+package io.xenobox.android.ui
+
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.PersistableBundle
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import io.nekohasekai.sagernet.GroupOrder
+import io.nekohasekai.sagernet.SagerNet
+import io.xenobox.android.ConfigExport
+import io.xenobox.android.ExportFormat
+import io.xenobox.android.XenoViewModel
+import io.xenobox.android.data.*
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private enum class Menu { Add, More, Search, Manual, Order, Group, Share, Export }
+
+@Composable
+internal fun ConfigurationPage(
+    model: XenoViewModel, status: ConnectionStatus, opacity: Float, scanQr: () -> Unit,
+    importFile: () -> Unit, exportFile: (ConfigExport) -> Unit,
+) {
+    val groups by model.groups.collectAsStateWithLifecycle()
+    val groupId by model.group.collectAsStateWithLifecycle()
+    val selected by model.selected.collectAsStateWithLifecycle()
+    val busy by model.configurationBusy.collectAsStateWithLifecycle()
+    val imported by model.pendingImport.collectAsStateWithLifecycle()
+    val exported by model.export.collectAsStateWithLifecycle()
+    val removal by model.pendingRemoval.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var top by rememberSaveable { mutableStateOf<Menu?>(null) }
+    var groupMenu by rememberSaveable(groupId) { mutableStateOf<Menu?>(null) }
+    var query by rememberSaveable(groupId) { mutableStateOf("") }
+    var nodeMenu by rememberSaveable(groupId) { mutableStateOf<Long?>(null) }
+    var manual by rememberSaveable { mutableStateOf<ManualProtocol?>(null) }
+    var renameGroup by rememberSaveable { mutableStateOf(false) }
+    var rename by remember { mutableStateOf<ConfigurationNode?>(null) }
+    var deletion by remember { mutableStateOf<ConfigurationNode?>(null) }
+    var clearTraffic by rememberSaveable { mutableStateOf(false) }
+    var confirmUpdate by rememberSaveable { mutableStateOf(false) }
+    var qr by remember { mutableStateOf<String?>(null) }
+    val current = groups.firstOrNull { it.id == groupId }
+    val nodes = remember(current, query) {
+        current?.nodes.orEmpty().filter { it.name.contains(query, true) || it.type.contains(query, true) }
+    }
+    val buttonEnabled = busy == null
+
+    fun choose(menu: Menu) { top = if (top == menu) null else menu }
+    fun launchUpdate() {
+        if (current?.quota == null) model.notify("当前分组未设置订阅。")
+        else if (!status.state.connected) confirmUpdate = true
+        else model.refreshSubscription(current.id, false)
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(key = "toolbar") {
+            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("配置", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground)
+                IconButton(onClick = { choose(Menu.Search) }) { Icon(Icons.Default.Search, "搜索当前分组") }
+                IconButton(onClick = { choose(Menu.Add) }) { Icon(Icons.Default.Add, "添加配置") }
+                IconButton(onClick = { choose(Menu.More) }) { Icon(Icons.Default.MoreVert, "配置更多菜单") }
+            }
+        }
+        item(key = "topmenu") {
+            when (top) {
+                Menu.Search -> OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                    singleLine = true, label = { Text("搜索当前分组") })
+                Menu.Add -> InlineMenu(listOf(
+                    "扫描二维码" to { top = null; scanQr() },
+                    "从剪切板导入" to { top = null; model.parseConfiguration(SagerNet.getClipboardText()) },
+                    "从文件中导入" to { top = null; importFile() },
+                    "手动输入 ›" to { top = Menu.Manual },
+                ), buttonEnabled)
+                Menu.More -> InlineMenu(listOf(
+                    "更新当前组订阅" to { top = null; launchUpdate() },
+                    "清空流量统计数据" to { top = null; clearTraffic = true },
+                    "删除重复的服务器" to { top = null; current?.let { model.prepareRemoval(it.id, Removal.Duplicate) }; Unit },
+                    "TCPing" to { top = null; current?.let { model.testGroup(it.id, false) }; Unit },
+                    "URL Test" to { top = null; current?.let { model.testGroup(it.id, true) }; Unit },
+                    "清理测试结果" to { top = null; current?.let { model.clearGroupTests(it.id) }; Unit },
+                    "清理不可用配置" to { top = null; current?.let { model.prepareRemoval(it.id, Removal.Failed) }; Unit },
+                    "排序 ›" to { top = Menu.Order },
+                ), buttonEnabled)
+                Menu.Order -> InlineMenu(listOf(
+                    "原始顺序" to GroupOrder.ORIGIN, "按名称" to GroupOrder.BY_NAME, "按延迟" to GroupOrder.BY_DELAY
+                ).map { (name, order) ->
+                    (if (current?.order == order) "✓ $name" else name) to {
+                        current?.let { model.orderGroup(it.id, order) }; top = null
+                    }
+                })
+                Menu.Manual -> InlineMenu(ManualProtocol.entries.map { protocol ->
+                    protocol.title to { manual = protocol; top = null }
+                })
+                else -> Unit
+            }
+        }
+        item(key = "groups") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(groups, key = { it.id }) { item ->
+                    val colors = MaterialTheme.colorScheme
+                    val active = item.id == current?.id
+                    Surface(onClick = { model.selectGroup(item.id) }, shape = ContinuousCorners(18.dp),
+                        color = if (active) colors.primary else colors.surface,
+                        contentColor = if (active) colors.onPrimary else colors.onSurface) {
+                        Box(Modifier.widthIn(max = 150.dp).heightIn(min = 48.dp).padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+        busy?.let { label ->
+            item(key = "busy") {
+                Panel(opacity) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f))
+                        if (label.startsWith("TCPing") || label.startsWith("URL Test")) {
+                            TextButton(onClick = model::cancelConfigurationTask) { Text("取消") }
+                        }
+                    }
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            }
+        }
+        if (current != null) {
+            item(key = "subscription-${current.id}") {
+                Panel(opacity) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (current.quota == null) "≡" else "☁", color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(current.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Supporting("${current.nodes.size} 个配置")
+                        }
+                        IconButton(onClick = { renameGroup = true }, enabled = buttonEnabled) { Icon(Icons.Default.Edit, "重命名分组") }
+                        if (current.quota != null) {
+                            IconButton(onClick = ::launchUpdate, enabled = buttonEnabled) { Icon(Icons.Default.Refresh, "刷新订阅") }
+                        }
+                        IconButton(onClick = { groupMenu = if (groupMenu == null) Menu.Group else null }) {
+                            Icon(Icons.Default.MoreVert, "分组更多菜单")
+                        }
+                    }
+                    when (groupMenu) {
+                        Menu.Group -> InlineMenu(buildList {
+                            if (current.quota != null) add("分享订阅 ›" to { groupMenu = Menu.Share })
+                            add("导出 ›" to { groupMenu = Menu.Export })
+                            add("清空" to {
+                                groupMenu = null
+                                model.prepareRemoval(current.id, Removal.Clear)
+                            })
+                        }, buttonEnabled)
+                        Menu.Share, Menu.Export -> {
+                            val share = groupMenu == Menu.Share
+                            InlineMenu(listOf(
+                                "‹ 返回" to { groupMenu = Menu.Group },
+                                "导出到剪切板" to { groupMenu = null; model.prepareExport(current.id, share, ExportFormat.Clipboard) },
+                                (if (share) "二维码" else "导出到文件") to {
+                                    groupMenu = null
+                                    model.prepareExport(current.id, share, if (share) ExportFormat.QR else ExportFormat.File)
+                                },
+                            ), buttonEnabled)
+                        }
+                        else -> Unit
+                    }
+                    current.quota?.let { QuotaRow(it) }
+                }
+            }
+            item(key = "nodes") {
+                Text("配置列表（${nodes.size}）", style = MaterialTheme.typography.titleMedium)
+                if (nodes.isEmpty()) Supporting(if (query.isBlank()) "当前分组暂无配置" else "没有匹配的配置")
+            }
+            items(nodes, key = { it.id }) { node ->
+                Panel(opacity) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).heightIn(min = 48.dp).selectable(node.id == selected,
+                            enabled = !status.state.started || status.state.connected, role = Role.RadioButton, onClick = { model.selectProfile(node.id) }),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(node.id == selected, onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(node.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Supporting(listOfNotNull(node.type, when {
+                                    node.delay != null -> "${node.delay} ms"
+                                    node.status > 1 -> "测试失败"
+                                    node.id == selected -> "当前选中"
+                                    else -> null
+                                }).joinToString(" · "))
+                            }
+                        }
+                        IconButton(onClick = { nodeMenu = if (nodeMenu == node.id) null else node.id }) {
+                            Icon(Icons.Default.MoreVert, "配置选项")
+                        }
+                    }
+                    if (nodeMenu == node.id) InlineMenu(listOf(
+                        "自定义名称" to { rename = node; nodeMenu = null },
+                        "删除" to { deletion = node; nodeMenu = null },
+                    ), buttonEnabled)
+                }
+            }
+        }
+    }
+
+    if (renameGroup && current != null) TextEntry("重命名分组", current.name, { renameGroup = false }) {
+        model.renameGroup(current.id, it)
+    }
+    rename?.let { node -> TextEntry("自定义名称", node.name, { rename = null }, allowEmpty = true) {
+        model.renameNode(node.id, it)
+    } }
+    deletion?.let { node -> Confirm("删除配置", "删除「${node.name}」？", { deletion = null }) { model.deleteNode(node.id) } }
+    if (clearTraffic && current != null) Confirm("清空流量统计数据", "清空「${current.name}」内各配置的累计流量？",
+        { clearTraffic = false }) { model.clearGroupTraffic(current.id) }
+    if (confirmUpdate && current != null) Confirm("更新订阅", "当前连接未启动。继续将从你的设备直接请求订阅服务器。",
+        { confirmUpdate = false }) { model.refreshSubscription(current.id, true) }
+    removal?.let { plan -> Confirm(
+        when (plan.mode) {
+            Removal.Clear -> "清空当前分组"
+            Removal.Duplicate -> "删除重复的服务器"
+            Removal.Failed -> "清理不可用配置"
+        }, "将移除该分组中 ${plan.count} 项配置。", model::dismissRemoval, model::applyRemoval,
+    ) }
+    imported?.let { parsed -> Confirm("确认导入",
+        when (parsed) {
+            is ConfigImport.Profiles -> "导入 ${parsed.beans.size} 个配置？"
+            is ConfigImport.Subscription -> "保存订阅「${parsed.group.displayName()}」？"
+        }, model::dismissImport, model::saveImport,
+    ) }
+    exported?.let { result -> Confirm("确认导出", "导出内容可能包含私人服务器地址和凭据，请只分享给信任的人。",
+        model::dismissExport) {
+        when (result.format) {
+            ExportFormat.Clipboard -> {
+                val clip = ClipData.newPlainText("XenoBox", result.contents)
+                if (Build.VERSION.SDK_INT >= 24) clip.description.extras = PersistableBundle().apply {
+                    putBoolean(if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else
+                        "android.content.extra.IS_SENSITIVE", true)
+                }
+                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+                model.notify("已保存到剪切板。")
+            }
+            ExportFormat.QR -> qr = result.contents
+            ExportFormat.File -> exportFile(result)
+        }
+    } }
+    qr?.let { QrDialog(it) { qr = null } }
+    manual?.let { protocol ->
+        ManualDialog(protocol, groups.flatMap { it.nodes }, { manual = null }) { fields, chain ->
+            model.saveManual(protocol, fields, chain)
+        }
+    }
+}
+
+@Composable
+internal fun InlineMenu(entries: List<Pair<String, () -> Unit>>, enabled: Boolean = true) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth(), shape = ContinuousCorners(22.dp),
+        color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+        Column(Modifier.padding(8.dp)) {
+            entries.forEach { (title, action) ->
+                Surface(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+                    shape = ContinuousCorners(14.dp), color = androidx.compose.ui.graphics.Color.Transparent) {
+                    Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                        Text(title)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuotaRow(quota: SubscriptionQuota) {
+    quota.progress?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth()) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("剩余流量" to (quota.remaining?.let(::formatBytes) ?: "未提供"),
+            "下次重置" to formatDate(quota.resetsAt), "套餐到期" to formatDate(quota.expiresAt)
+        ).forEach { (title, value) ->
+            Column(Modifier.weight(1f)) {
+                Supporting(title)
+                Text(value, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+private fun formatDate(seconds: Long?): String = seconds?.let {
+    DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(it))
+} ?: "未提供"
+
+@Composable
+internal fun Confirm(title: String, message: String, dismiss: () -> Unit, accept: () -> Unit) {
+    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { Text(message) },
+        shape = ContinuousCorners(24.dp),
+        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
+        confirmButton = { TextButton(onClick = { accept(); dismiss() }) { Text("确认") } })
+}
+
+@Composable
+internal fun TextEntry(title: String, initial: String, dismiss: () -> Unit, allowEmpty: Boolean = false,
+    save: (String) -> Unit) {
+    var text by remember(initial) { mutableStateOf(initial) }
+    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, shape = ContinuousCorners(24.dp),
+        text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true) },
+        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
+        confirmButton = { TextButton(enabled = allowEmpty || text.isNotBlank(), onClick = { save(text); dismiss() }) { Text("保存") } })
+}
+
+@Composable
+private fun QrDialog(text: String, dismiss: () -> Unit) {
+    val image by produceState<Bitmap?>(null, text) {
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                val code = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 512, 512)
+                val pixels = IntArray(512 * 512) { if (code[it % 512, it / 512]) 0xFF000000.toInt() else -1 }
+                Bitmap.createBitmap(pixels, 512, 512, Bitmap.Config.ARGB_8888)
+            }.getOrNull()
+        }
+    }
+    AlertDialog(dismiss, title = { Text("分享订阅二维码") }, shape = ContinuousCorners(24.dp),
+        text = {
+            val bmp = image
+            if (bmp == null) Text("二维码不可用时，请使用剪切板导出。")
+            else Image(bmp.asImageBitmap(), "订阅二维码", Modifier.fillMaxWidth())
+        }, confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } })
+}
+
+@Composable
+private fun ManualDialog(protocol: ManualProtocol, nodes: List<ConfigurationNode>, dismiss: () -> Unit,
+    save: (Map<String, String>, List<Long>) -> Unit) {
+    val fields = remember(protocol) { protocol.form() }
+    val values = remember(protocol) { mutableStateMapOf<String, String>().apply { putAll(fields.associate { it.id to it.initial }) } }
+    val links = remember { mutableStateListOf<Long>() }
+    var invalid by remember { mutableStateOf(false) }
+    AlertDialog(onDismissRequest = dismiss, title = { Text(protocol.title) }, shape = ContinuousCorners(24.dp),
+        text = {
+            Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                fields.forEach { field ->
+                    val value = values[field.id].orEmpty()
+                    if (field.toggle) {
+                        SettingSwitch(field.label, null, value == "true") { values[field.id] = it.toString() }
+                    } else {
+                        OutlinedTextField(value, { values[field.id] = it }, Modifier.fillMaxWidth(), label = { Text(field.label) },
+                            visualTransformation = if (field.sensitive) PasswordVisualTransformation() else VisualTransformation.None)
+                    }
+                }
+                if (protocol == ManualProtocol.Chain) {
+                    Text("按顺序选择链路节点")
+                    nodes.forEach { node ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(node.id in links,
+                                { checked -> if (checked) links.add(node.id) else links.remove(node.id) })
+                            Text(node.name)
+                        }
+                    }
+                }
+                if (invalid) Text("请检查地址、端口和必填项。", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val submitted = values.toMap()
+                val chain = links.toList()
+                if (runCatching { protocol.make(submitted, chain) }.isSuccess) { save(submitted, chain); dismiss() }
+                else invalid = true
+            }) { Text("保存") }
+        }, dismissButton = { TextButton(onClick = dismiss) { Text("取消") } })
+}

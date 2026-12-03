@@ -2,6 +2,16 @@ package io.xenobox.android
 
 import android.app.Application
 import android.net.Uri
+import io.nekohasekai.sagernet.SagerNet
+import io.nekohasekai.sagernet.bg.BaseService
+import io.xenobox.android.data.ConfigImport
+import io.xenobox.android.data.ConfigurationGroup
+import io.xenobox.android.data.ConfigurationRepository
+import io.xenobox.android.data.Removal
+import io.xenobox.android.data.V2Preferences
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.xenobox.android.data.AppCategory
@@ -13,8 +23,6 @@ import io.xenobox.android.data.IpReport
 import io.xenobox.android.data.IpRepository
 import io.xenobox.android.data.ManagedApp
 import io.xenobox.android.data.NetworkRepository
-import io.xenobox.android.data.ProfileRepository
-import io.xenobox.android.data.ProfileSummary
 import io.xenobox.android.data.TrafficHistory
 import io.xenobox.android.data.UsageSummary
 import kotlinx.coroutines.CancellationException
@@ -33,13 +41,42 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
     private val components = XenoComponents.get(application)
     val network = components.network
     val appearance = components.appearance
+    val v2Preferences = V2Preferences(application)
+    private val configurations = ConfigurationRepository(v2Preferences)
+    private val mutableGroups = MutableStateFlow(emptyList<ConfigurationGroup>())
+    val groups = mutableGroups.asStateFlow()
+    private val mutableGroup = MutableStateFlow(0L)
+    val group = mutableGroup.asStateFlow()
+    private val mutableSelected = MutableStateFlow(0L)
+    val selected = mutableSelected.asStateFlow()
+    private val mutableConfigBusy = MutableStateFlow<String?>(null)
+    val configurationBusy = mutableConfigBusy.asStateFlow()
+    private val mutableImport = MutableStateFlow<ConfigImport?>(null)
+    val pendingImport = mutableImport.asStateFlow()
+    private val mutableExport = MutableStateFlow<ConfigExport?>(null)
+    val export = mutableExport.asStateFlow()
+    private val mutableRemoval = MutableStateFlow<ConfigRemoval?>(null)
+    val pendingRemoval = mutableRemoval.asStateFlow()
+    private val mutableLatency = MutableStateFlow<Latency>(Latency.NotTested)
+    val latency = mutableLatency.asStateFlow()
+    private val mutableOpenConfigs = MutableStateFlow(false)
+    val openConfigs = mutableOpenConfigs.asStateFlow()
+    var fileExport: ConfigExport? = null
+        private set
+
+    fun requestConfiguration() { mutableOpenConfigs.value = true }
+    fun dismissConfigurationRequest() { mutableOpenConfigs.value = false }
+    fun stageFileExport(export: ConfigExport) { fileExport = export }
+    fun takeFileExport(): ConfigExport? = fileExport.also { fileExport = null }
+
+    private var latencyJob: Job? = null
+    private var groupCollector: Job? = null
+    private var operation: Job? = null
+
     private val history = TrafficHistory.get(application)
-    private val profileRepository = ProfileRepository()
     private val apps = ApplicationRepository(application)
     private val ip = IpRepository()
 
-    private val mutableProfiles = MutableStateFlow<List<ProfileSummary>?>(null)
-    val profiles = mutableProfiles.asStateFlow()
     private val mutableUsage = MutableStateFlow<UsageSummary?>(null)
     val usage = mutableUsage.asStateFlow()
     private val mutableDevice = MutableStateFlow(DeviceNetwork(false, "正在检查"))
@@ -54,8 +91,6 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
     val ipRunning = mutableIpRunning.asStateFlow()
     private val mutableMessage = MutableStateFlow<String?>(null)
     val message = mutableMessage.asStateFlow()
-    private val mutableImporting = MutableStateFlow(false)
-    val importing = mutableImporting.asStateFlow()
     private val mutableWallpaperBusy = MutableStateFlow(false)
     val wallpaperBusy = mutableWallpaperBusy.asStateFlow()
 
@@ -65,11 +100,23 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun start() {
         network.acquire(this)
+        if (groupCollector?.isActive != true) {
+            groupCollector = viewModelScope.launch {
+                perform("无法加载配置分组。") {
+                    mutableGroup.value = io { configurations.initialGroup() }
+                    mutableSelected.value = io { configurations.selectedProfile() }
+                    configurations.observe().collectLatest { groups ->
+                        mutableGroups.value = groups
+                        if (groups.isNotEmpty() && groups.none { it.id == mutableGroup.value }) {
+                            mutableGroup.value = groups.first().id
+                        }
+                        mutableSelected.value = io { configurations.selectedProfile() }
+                    }
+                }
+            }
+        }
         if (poll?.isActive == true) return
         poll = viewModelScope.launch {
-            perform("无法读取本地配置。") {
-                mutableProfiles.value = io { profileRepository.list() }
-            }
             while (isActive) {
                 mutableDevice.value = network.deviceNetwork()
                 perform("无法读取流量历史。") { mutableUsage.value = io { history.read() } }
@@ -83,33 +130,204 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
         poll?.cancel()
         poll = null
         lookup?.cancel()
+        latencyJob?.cancel()
+        if (mutableLatency.value == Latency.Running) mutableLatency.value = Latency.NotTested
     }
 
     fun selectProfile(id: Long) = viewModelScope.launch {
-        if (network.status.value.state.started) return@launch
+        val inUse = network.status.value.state
+        if (inUse.started && !inUse.connected || id == mutableSelected.value) return@launch
         perform("无法切换配置。") {
-            mutableProfiles.value = io {
-                profileRepository.select(id)
-                profileRepository.list()
+            io { configurations.selectProfile(id) }
+            mutableSelected.value = id
+            mutableLatency.value = Latency.NotTested
+            if (inUse.connected) SagerNet.reloadService()
+        }
+    }
+
+    fun selectGroup(id: Long) = viewModelScope.launch {
+        perform("无法切换分组。") {
+            io { configurations.selectGroup(id) }
+            mutableGroup.value = id
+        }
+    }
+
+    fun testConnection() {
+        if (latencyJob?.isActive == true) return
+        if (!network.status.value.state.connected) {
+            mutableLatency.value = Latency.Failed("请先连接")
+            return
+        }
+        latencyJob = viewModelScope.launch {
+            mutableLatency.value = Latency.Running
+            try {
+                val millis = withTimeoutOrNull(5_000) { network.testConnection() }
+                mutableLatency.value = if (millis == null) Latency.Failed("测试超时")
+                else Latency.Measured(millis)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val timeout = e.message?.contains("timeout", true) == true ||
+                    e.message?.contains("deadline", true) == true || e.message?.contains("超时") == true
+                mutableLatency.value = Latency.Failed(if (timeout) "测试超时" else "测试失败")
             }
         }
     }
 
-    fun importProfiles(value: String) {
-        if (mutableImporting.value) return
-        mutableImporting.value = true
-        viewModelScope.launch {
+    private fun configurationTask(label: String, block: suspend () -> Unit) {
+        if (operation?.isActive == true) return
+        operation = viewModelScope.launch {
+            mutableConfigBusy.value = label
             try {
-                perform("导入失败，请检查配置内容。") {
-                    val (count, profiles) = io { profileRepository.import(value) to profileRepository.list() }
-                    mutableProfiles.value = profiles
-                    notify(if (count > 0) "已导入 ${count} 个配置。" else "未找到受支持的配置。")
-                }
+                perform("操作失败，请检查当前配置。") { io(block) }
             } finally {
-                mutableImporting.value = false
+                mutableConfigBusy.value = null
             }
         }
     }
+
+    fun cancelConfigurationTask() = operation?.cancel()
+
+    fun parseConfiguration(input: String, filename: String = "") = configurationTask("读取配置") {
+        val parsed = configurations.parse(input.trim(), filename)
+        if (parsed is ConfigImport.Profiles && parsed.beans.isEmpty()) {
+            notify("未找到受支持的配置。")
+        } else mutableImport.value = parsed
+    }
+
+    fun parseConfigurationFile(uri: Uri) = configurationTask("读取文件") {
+        val resolver = getApplication<Application>().contentResolver
+        val name = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
+        val smallText = requireNotNull(resolver.openInputStream(uri)).bufferedReader().use { input ->
+            val buffer = CharArray(4096)
+            buildString {
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    require(length + read <= 512_000)
+                    append(buffer, 0, read)
+                }
+            }
+        }
+        val parsed = configurations.parse(smallText.trim(), name)
+        if (parsed is ConfigImport.Profiles && parsed.beans.isEmpty()) notify("文件中没有支持的配置。")
+        else mutableImport.value = parsed
+    }
+
+    fun saveImport() {
+        val item = mutableImport.value ?: return
+        configurationTask("保存配置") {
+            val target = when (item) {
+                is ConfigImport.Profiles -> configurations.addProfiles(item.beans)
+                is ConfigImport.Subscription -> configurations.importSubscription(item.group)
+            }
+            configurations.selectGroup(target)
+            mutableGroup.value = target
+            mutableSelected.value = configurations.selectedProfile()
+            mutableImport.value = null
+            notify("导入完成。")
+        }
+    }
+
+    fun dismissImport() { mutableImport.value = null }
+
+    fun saveGroup(id: Long?, name: String, url: String, auto: Boolean, interval: Int) =
+        configurationTask("保存分组") {
+            val saved = configurations.saveGroup(id, name.trim(), url.trim(), auto, interval)
+            configurations.selectGroup(saved)
+            mutableGroup.value = saved
+            notify("分组已保存。")
+        }
+
+    suspend fun getSubscription(id: Long) = io { configurations.subscription(id) }
+
+    fun saveManual(protocol: io.xenobox.android.data.ManualProtocol, values: Map<String, String>, chains: List<Long>) {
+        configurationTask("保存配置") {
+            val target = configurations.addProfiles(listOf(protocol.make(values, chains)))
+            configurations.selectGroup(target)
+            mutableGroup.value = target
+            mutableSelected.value = configurations.selectedProfile()
+            notify("配置已保存。")
+        }
+    }
+
+
+    fun renameGroup(id: Long, name: String) = configurationTask("更新分组") {
+        configurations.renameGroup(id, name.trim())
+    }
+
+    fun renameNode(id: Long, name: String) = configurationTask("更新名称") {
+        configurations.renameProfile(id, name.trim())
+    }
+
+    fun deleteNode(id: Long) = configurationTask("删除配置") {
+        check(!network.status.value.state.started || id != configurations.selectedProfile())
+        configurations.deleteProfile(id)
+    }
+
+    fun deleteGroup(id: Long) = configurationTask("删除分组") {
+        check(!network.status.value.state.started)
+        configurations.deleteGroup(id)
+    }
+
+    fun refreshSubscription(id: Long, allowDirect: Boolean) = configurationTask("更新订阅") {
+        notify(if (configurations.updateSubscription(id, allowDirect)) "订阅已更新。" else "订阅未更新。")
+    }
+
+    fun orderGroup(id: Long, order: Int) = configurationTask("调整排序") { configurations.setOrder(id, order) }
+    fun clearGroupTests(id: Long) = configurationTask("清理测试结果") { configurations.clearTests(id) }
+    fun clearGroupTraffic(id: Long) = configurationTask("清理分组流量") {
+        check(!network.status.value.state.started)
+        configurations.clearTraffic(id)
+    }
+
+    fun prepareRemoval(id: Long, removal: Removal) = configurationTask("检查配置") {
+        val count = configurations.removalCount(id, removal)
+        if (count == 0) notify("当前分组没有符合条件的配置。")
+        else mutableRemoval.value = ConfigRemoval(id, removal, count)
+    }
+
+    fun applyRemoval() {
+        val item = mutableRemoval.value ?: return
+        mutableRemoval.value = null
+        configurationTask("清理配置") {
+            check(!network.status.value.state.started)
+            notify("已移除 ${configurations.erase(item.id, item.mode)} 项配置。")
+        }
+    }
+
+    fun dismissRemoval() { mutableRemoval.value = null }
+
+    fun testGroup(id: Long, url: Boolean) = configurationTask(if (url) "URL Test" else "TCPing") {
+        val label = if (url) "URL Test" else "TCPing"
+        val count = configurations.testGroup(id, url) { done, total ->
+            mutableConfigBusy.value = "$label · $done / $total"
+        }
+        notify(if (count > 0) "测试完成，共 $count 项。" else "没有可测试的配置。")
+    }
+
+    fun prepareExport(id: Long, subscription: Boolean, format: ExportFormat) = configurationTask("准备导出") {
+        val text = if (subscription) configurations.shareSubscription(id) else configurations.exportNodes(id)
+        if (text.isBlank()) notify("没有可导出的标准链接。")
+        else mutableExport.value = ConfigExport(format, text)
+    }
+
+    fun dismissExport() { mutableExport.value = null }
+
+    fun saveExportFile(uri: Uri, export: ConfigExport) = configurationTask("保存导出文件") {
+        val resolver = getApplication<Application>().contentResolver
+        requireNotNull(resolver.openOutputStream(uri)).bufferedWriter().use { it.write(export.contents) }
+        notify("文件已导出。")
+    }
+
+    suspend fun reloadAfterRestore() {
+        mutableGroup.value = io { configurations.initialGroup() }
+        mutableSelected.value = io { configurations.selectedProfile() }
+        network.refresh()
+    }
+
+    fun setManualColor(color: Int?) = viewModelScope.launch { v2Preferences.setManualColor(color) }
 
     fun loadApplications() = viewModelScope.launch {
         perform("无法读取应用信息。") {
@@ -198,4 +416,15 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         stop()
     }
+}
+
+enum class ExportFormat { Clipboard, QR, File }
+data class ConfigExport(val format: ExportFormat, val contents: String)
+data class ConfigRemoval(val id: Long, val mode: Removal, val count: Int)
+
+sealed interface Latency {
+    data object NotTested : Latency
+    data object Running : Latency
+    data class Measured(val millis: Int) : Latency
+    data class Failed(val title: String) : Latency
 }
