@@ -17,6 +17,8 @@ permissions:
 jobs:
   debug:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +54,18 @@ jobs:
           name: XenoBox-Debug-APK
           path: app/build/outputs/apk/oss/debug/*.apk
           if-no-files-found: error
+      - name: Publish Debug APKs to a GitHub prerelease
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: XenoBox 自动构建 #${{ github.run_number }}
+          body: |
+            分支 ${{ github.ref_name }} · 提交 ${{ github.sha }}
+            本页由 CI 自动发布，与 Actions Artifacts 内容相同（Debug 构建，未签名正式版）。
+          prerelease: true
+          fail_on_unmatched_files: true
+          files: app/build/outputs/apk/oss/debug/*.apk
       - name: Run JVM tests and compile Android test APK
         if: github.event_name == 'pull_request' || inputs.run_checks
         run: ./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process :app:testOssDebugUnitTest :app:assembleOssDebugAndroidTest
