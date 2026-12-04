@@ -92,7 +92,7 @@ impl<'a> JsonParser<'a> {
         }
     }
 
-    fn peek(&self) -> u8 {
+    fn peek(&mut self) -> u8 {
         self.skip_ws();
         *self.bytes.get(self.pos).expect("unexpected end of JSON")
     }
