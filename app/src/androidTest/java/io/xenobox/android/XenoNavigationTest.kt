@@ -3,7 +3,7 @@ package io.xenobox.android
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -58,7 +58,7 @@ class XenoNavigationTest {
     }
 
     private fun tab(name: String) {
-        compose.onNode(hasText(name) and hasClickAction()).performClick()
+        compose.onNode(hasContentDescription(name) and hasClickAction()).performClick()
         compose.waitForIdle()
     }
 

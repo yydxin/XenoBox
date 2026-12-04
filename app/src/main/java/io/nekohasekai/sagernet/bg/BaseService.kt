@@ -25,7 +25,6 @@ import kotlinx.coroutines.sync.withLock
 import libcore.Libcore
 import moe.matsuri.nb4a.Protocols
 import moe.matsuri.nb4a.utils.Util
-import java.net.UnknownHostException
 
 class BaseService {
 
@@ -46,7 +45,9 @@ class BaseService {
         @Volatile var state = State.Stopped
         @Volatile var connectedAt = 0L
             private set
-        var proxy: ProxyInstance? = null
+        @Volatile var lastFailure: String? = null
+            private set
+        @Volatile var proxy: ProxyInstance? = null
         var notification: ServiceNotification? = null
 
         val receiver = broadcastReceiver { ctx, intent ->
@@ -89,8 +90,13 @@ class BaseService {
             if (state != s) {
                 connectedAt = if (s.connected) android.os.SystemClock.elapsedRealtime() else 0L
             }
+            if (s == State.Connecting) lastFailure = null
+            if (msg != null) lastFailure = msg
             state = s
             DataStore.serviceState = s
+            val context = service as Context
+            val name = if (service is VpnService) "VPN" else "PROXY"
+            ServiceDiagnostics.event(context, ServiceStage.State, "$name → ${s.name}")
             binder.stateChanged(s, msg)
         }
     }
@@ -99,16 +105,18 @@ class BaseService {
         AutoCloseable {
         private val callbacks = object : RemoteCallbackList<ISagerNetServiceCallback>() {
             override fun onCallbackDied(callback: ISagerNetServiceCallback?, cookie: Any?) {
+                if (callback != null) callbackIdMap.remove(callback)
                 super.onCallbackDied(callback, cookie)
             }
         }
 
         val callbackIdMap = java.util.concurrent.ConcurrentHashMap<ISagerNetServiceCallback, Int>()
 
-        override val coroutineContext = Dispatchers.Main.immediate + Job()
+        override val coroutineContext = Dispatchers.Main.immediate + SupervisorJob()
 
         override fun getState(): Int = (data?.state ?: State.Idle).ordinal
         override fun getConnectedAt(): Long = data?.connectedAt ?: 0L
+        override fun getLastFailure(): String? = data?.lastFailure
         override fun getProfileName(): String = data?.proxy?.displayProfileName ?: "Idle"
 
         override fun registerCallback(cb: ISagerNetServiceCallback, id: Int) {
@@ -116,10 +124,7 @@ class BaseService {
                 Runtime.getRuntime().exit(0)
                 return
             }
-            if (!callbackIdMap.contains(cb)) {
-                callbacks.register(cb)
-            }
-            callbackIdMap[cb] = id
+            if (callbackIdMap.put(cb, id) == null) callbacks.register(cb)
         }
 
         private val broadcastMutex = Mutex()
@@ -185,25 +190,29 @@ class BaseService {
             if (intent.action == Action.SERVICE) data.binder else null
 
         fun reload() {
-            if (DataStore.selectedProxy == 0L) {
-                stopRunner(false, (this as Context).getString(R.string.profile_empty))
-            }
-            if (canReloadSelector()) {
-                val ent = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
-                val tag = data.proxy!!.config.profileTagMap[ent?.id] ?: ""
-                if (tag.isNotBlank() && ent != null) {
-                    // select from GUI
-                    data.proxy!!.box.selectOutbound(tag)
-                    // or select from webui
-                    // => selector_OnProxySelected
+            val context = this as Context
+            val state = data.state
+            if (state == State.Stopping) return
+            try {
+                val selected = DataStore.selectedProxy
+                if (selected == 0L) {
+                    stopRunner(msg = context.getString(R.string.profile_empty))
+                    return
                 }
-                return
-            }
-            val s = data.state
-            when {
-                s == State.Stopped -> startRunner()
-                s.canStop -> stopRunner(true)
-                else -> Logs.w("Illegal state $s when invoking use")
+                if (state.connected && canReloadSelector()) {
+                    val proxy = checkNotNull(data.proxy)
+                    proxy.config.profileTagMap[selected]?.takeIf(String::isNotBlank)?.let {
+                        proxy.box.selectOutbound(it)
+                        return
+                    }
+                }
+                when {
+                    state == State.Stopped -> startRunner()
+                    state.canStop -> stopRunner(restart = true)
+                    else -> Unit
+                }
+            } catch (error: Exception) {
+                stopRunner(msg = ServiceDiagnostics.failure(context, ServiceStage.Reload, error))
             }
         }
 
@@ -229,45 +238,59 @@ class BaseService {
         }
 
         fun killProcesses() {
-            data.proxy?.close()
-            wakeLock?.apply {
-                release()
+            try {
+                data.proxy?.close()
+            } finally {
+                val heldLock = wakeLock
                 wakeLock = null
-            }
-            runOnDefaultDispatcher {
-                DefaultNetworkListener.stop(this)
+                if (heldLock?.isHeld == true) heldLock.release()
             }
         }
 
         fun stopRunner(restart: Boolean = false, msg: String? = null) {
-            DataStore.baseService = null
-            DataStore.vpnService = null
-
-            if (data.state == State.Stopping) return
-            data.notification?.destroy()
-            data.notification = null
             this as Service
-
-            data.changeState(State.Stopping)
-
             runOnMainDispatcher {
-                data.connectingJob?.cancelAndJoin() // ensure stop connecting first
-                // we use a coroutineScope here to allow clean-up in parallel
-                coroutineScope {
-                    killProcesses()
-                    val data = data
-                    if (data.closeReceiverRegistered) {
-                        unregisterReceiver(data.receiver)
-                        data.closeReceiverRegistered = false
+                val session = data
+                if (session.state == State.Stopping) return@runOnMainDispatcher
+                session.changeState(State.Stopping)
+                var issue = msg
+                try {
+                    session.connectingJob?.cancelAndJoin()
+                    withContext(Dispatchers.IO) { killProcesses() }
+                } catch (error: Exception) {
+                    val cleanupIssue = ServiceDiagnostics.failure(this@Interface, ServiceStage.Cleanup, error)
+                    if (issue == null) issue = cleanupIssue
+                } catch (error: LinkageError) {
+                    val cleanupIssue = ServiceDiagnostics.failure(this@Interface, ServiceStage.Cleanup, error)
+                    if (issue == null) issue = cleanupIssue
+                } finally {
+                    if (DataStore.baseService === this@Interface) DataStore.baseService = null
+                    if (DataStore.vpnService === this@Interface) DataStore.vpnService = null
+                    session.connectingJob = null
+                    session.proxy = null
+                    runCatching { withTimeout(1_000) { DefaultNetworkListener.stop(this@Interface) } }.onFailure {
+                        ServiceDiagnostics.failure(this@Interface, ServiceStage.Cleanup, it)
                     }
-                    data.proxy = null
-                }
-
-                // change the state
-                data.changeState(State.Stopped, msg)
-                // stop the service if nothing has bound to it
-                if (restart) startRunner() else {
-                    stopSelf()
+                    if (session.closeReceiverRegistered) {
+                        session.closeReceiverRegistered = false
+                        runCatching { unregisterReceiver(session.receiver) }.onFailure {
+                            ServiceDiagnostics.failure(this@Interface, ServiceStage.Cleanup, it)
+                        }
+                    }
+                    runCatching { session.notification?.destroy() }.onFailure {
+                        ServiceDiagnostics.failure(this@Interface, ServiceStage.Cleanup, it)
+                    }
+                    session.notification = null
+                    session.changeState(State.Stopped, issue)
+                    if (restart && issue == null) {
+                        try {
+                            startRunner()
+                        } catch (error: Exception) {
+                            session.changeState(State.Stopped, ServiceDiagnostics.failure(
+                                this@Interface, ServiceStage.Dispatch, error))
+                            stopSelf()
+                        }
+                    } else stopSelf()
                 }
             }
         }
@@ -281,20 +304,19 @@ class BaseService {
 
         suspend fun preInit() {
             DefaultNetworkListener.start(this) {
-                SagerNet.connectivity.getLinkProperties(it)?.also { link ->
+                try {
                     SagerNet.underlyingNetwork = it
                     DataStore.vpnService?.updateUnderlyingNetwork()
-                    //
                     val oldName = upstreamInterfaceName
-                    if (oldName != link.interfaceName) {
-                        upstreamInterfaceName = link.interfaceName
-                    }
+                    upstreamInterfaceName = it?.let(SagerNet.connectivity::getLinkProperties)?.interfaceName
                     if (oldName != null && upstreamInterfaceName != null && oldName != upstreamInterfaceName) {
                         Logs.d("Network changed: $oldName -> $upstreamInterfaceName")
                         if (DataStore.networkChangeResetConnections) {
                             Libcore.resetAllConnections(true)
                         }
                     }
+                } catch (error: RuntimeException) {
+                    ServiceDiagnostics.failure(this as Context, ServiceStage.Network, error)
                 }
             }
         }
@@ -303,10 +325,8 @@ class BaseService {
         fun acquireWakeLock()
 
         suspend fun lateInit() {
-            wakeLock?.apply {
-                release()
-                wakeLock = null
-            }
+            wakeLock?.let { if (it.isHeld) it.release() }
+            wakeLock = null
 
             if (DataStore.acquireWakeLock) {
                 acquireWakeLock()
@@ -317,83 +337,104 @@ class BaseService {
         }
 
         fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+            this as Service
+            val session = data
+            if (session.state != State.Stopped) return Service.START_NOT_STICKY
+
             DataStore.baseService = this
-
-            val data = data
-            if (data.state != State.Stopped) return Service.START_NOT_STICKY
-            val profile = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
-            this as Context
-            if (profile == null) { // gracefully shutdown: https://stackoverflow.com/q/47337857/2245107
-                data.notification = runCatching { createNotification("") }.getOrNull()
-                stopRunner(false, getString(R.string.profile_empty))
-                return Service.START_NOT_STICKY
-            }
-
-            val proxy = ProxyInstance(profile, this)
-            data.proxy = proxy
-            BootReceiver.enabled = DataStore.persistAcrossReboot
-            if (!data.closeReceiverRegistered) {
-                val filter = IntentFilter().apply {
-                    addAction(Action.RELOAD)
-                    addAction(Intent.ACTION_SHUTDOWN)
-                    addAction(Action.CLOSE)
-                    // addAction(Action.SWITCH_WAKE_LOCK)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
-                    }
-                    addAction(Action.RESET_UPSTREAM_CONNECTIONS)
+            session.changeState(State.Connecting)
+            val startup = session.binder.launch(start = CoroutineStart.LAZY) {
+                var phase = ServiceStage.Notification
+                fun stage(next: ServiceStage) {
+                    phase = next
+                    ServiceDiagnostics.event(this@Interface, next, "开始")
                 }
-                ContextCompat.registerReceiver(
-                    this, data.receiver, filter, "$packageName.SERVICE", null, ContextCompat.RECEIVER_EXPORTED
-                )
-                data.closeReceiverRegistered = true
-            }
-
-            data.changeState(State.Connecting)
-            val startup = data.binder.launch(start = CoroutineStart.LAZY) {
                 try {
-                    data.notification = createNotification(ServiceNotification.genTitle(profile))
+                    stage(ServiceStage.Notification)
+                    // Android requires foreground promotion shortly after startForegroundService.
+                    // Do this before loading profiles, plugins, or the Go configuration.
+                    SagerNet.updateNotificationChannels()
+                    session.notification = createNotification(getString(R.string.app_name))
 
-                    Executable.killAll()    // clean up old processes
-                    preInit()
-                    proxy.init()
-                    DataStore.currentProfile = profile.id
+                    stage(ServiceStage.NativeInit)
+                    SagerNet.application.coreInitFailure?.let { throw it }
 
-                    proxy.processes = GuardedProcessPool {
-                        Logs.w(it)
-                        stopRunner(false, it.readableMessage)
+                    stage(ServiceStage.Profile)
+                    val proxy = withContext(Dispatchers.IO) {
+                        val profile = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
+                            ?: throw NoSuchElementException("Selected profile is unavailable")
+                        ProxyInstance(profile, this@Interface)
+                    }
+                    session.proxy = proxy
+                    try {
+                        session.notification?.postNotificationTitle(proxy.displayProfileName)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        ServiceDiagnostics.failure(this@Interface, ServiceStage.Notification, error)
                     }
 
-                    startProcesses()
-                    data.changeState(State.Connected)
-
-                    lateInit()
-                } catch (_: CancellationException) { // if the job was cancelled, it is canceller's responsibility to call stopRunner
-                } catch (_: UnknownHostException) {
-                    stopRunner(false, getString(R.string.invalid_server))
-                } catch (e: PluginManager.PluginNotFoundException) {
-                    Toast.makeText(this@Interface, e.readableMessage, Toast.LENGTH_SHORT).show()
-                    Logs.w(e)
-                    data.binder.missingPlugin(e.plugin)
-                    stopRunner(false, null)
-                } catch (exc: Throwable) {
-                    if (exc.javaClass.name.endsWith("proxyerror")) {
-                        // error from golang
-                        Logs.w(exc.readableMessage)
-                    } else {
-                        Logs.w(exc)
+                    stage(ServiceStage.Receivers)
+                    if (!session.closeReceiverRegistered) {
+                        val filter = IntentFilter().apply {
+                            addAction(Action.RELOAD)
+                            addAction(Intent.ACTION_SHUTDOWN)
+                            addAction(Action.CLOSE)
+                            addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+                            addAction(Action.RESET_UPSTREAM_CONNECTIONS)
+                        }
+                        ContextCompat.registerReceiver(
+                            this@Interface, session.receiver, filter, "$packageName.SERVICE",
+                            null, ContextCompat.RECEIVER_EXPORTED
+                        )
+                        session.closeReceiverRegistered = true
                     }
-                    stopRunner(
-                        false, "${getString(R.string.service_failed)}: ${exc.readableMessage}"
-                    )
+                    BootReceiver.enabled = DataStore.persistAcrossReboot
+
+                    withContext(Dispatchers.IO) {
+                        stage(ServiceStage.Network)
+                        Executable.killAll()
+                        preInit()
+                        proxy.init(::stage)
+                        DataStore.currentProfile = proxy.profile.id
+
+                        proxy.processes = GuardedProcessPool { error ->
+                            if (session.proxy === proxy && session.state.canStop) {
+                                stopRunner(msg = ServiceDiagnostics.failure(this@Interface, ServiceStage.Plugin, error))
+                            }
+                        }
+                        stage(ServiceStage.CoreStart)
+                        startProcesses()
+                    }
+
+                    stage(ServiceStage.WakeLock)
+                    try {
+                        lateInit()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        ServiceDiagnostics.failure(this@Interface, phase, error)
+                    }
+                    session.changeState(State.Connected)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    if (error is PluginManager.PluginNotFoundException) session.binder.missingPlugin(error.plugin)
+                    val diagnosticStage = if (error is VpnService.MissingVpnInterfaceException) ServiceStage.Tun else phase
+                    val summary = ServiceDiagnostics.failure(this@Interface, diagnosticStage, error)
+                    val issue = when {
+                        phase == ServiceStage.Profile && error is NoSuchElementException -> getString(R.string.profile_empty)
+                        error is VpnService.MissingVpnInterfaceException -> "VPN 未收到 TUN 接口。请查看运行日志。"
+                        else -> summary
+                    }
+                    stopRunner(msg = issue)
                 } finally {
-                    data.connectingJob = null
+                    session.connectingJob = null
                 }
             }
-            data.connectingJob = startup
+            session.connectingJob = startup
             startup.start()
             return Service.START_NOT_STICKY
         }
     }
-
 }

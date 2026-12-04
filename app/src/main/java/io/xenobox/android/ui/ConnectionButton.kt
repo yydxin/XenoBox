@@ -1,5 +1,6 @@
 package io.xenobox.android.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -64,7 +65,7 @@ internal fun ConnectionButton(status: ConnectionStatus, large: Boolean = false, 
                 stateDescription = status.label
                 if (large) contentDescription = action
             },
-            enabled = status.state != BaseService.State.Stopping,
+            enabled = !status.commandPending && status.state != BaseService.State.Stopping,
             shape = CircleShape,
             interactionSource = interaction,
             contentPadding = PaddingValues(0.dp),
@@ -92,6 +93,14 @@ internal fun ConnectionButton(status: ConnectionStatus, large: Boolean = false, 
                 Text(action, style = MaterialTheme.typography.titleMedium)
             }
         }
-        if (large) Text(action, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+        if (large) {
+            AnimatedContent(status.label, label = "连接状态文字") { label ->
+                Text(label, color = when {
+                    status.issue != null -> colors.error
+                    status.state.connected -> colors.primary
+                    else -> colors.onSurface
+                }, style = MaterialTheme.typography.titleMedium)
+            }
+        }
     }
 }

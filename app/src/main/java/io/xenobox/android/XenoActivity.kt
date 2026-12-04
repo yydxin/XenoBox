@@ -6,6 +6,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -18,23 +20,41 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import com.king.zxing.util.CodeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.core.content.ContextCompat
 import io.nekohasekai.sagernet.bg.BaseService
+import io.nekohasekai.sagernet.bg.ServiceDiagnostics
+import io.nekohasekai.sagernet.bg.ServiceStage
 import io.xenobox.android.capsule.CapsuleService
 import io.xenobox.android.ui.XenoApp
 
 class XenoActivity : ComponentActivity() {
     private val model by viewModels<XenoViewModel>()
 
-    private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == Activity.RESULT_OK && VpnService.prepare(this) == null) {
-            model.network.start()
-        } else {
-            model.network.showIssue("未授权 VPN。XenoBox 保持断开。")
+    private var permissionPending = false
+
+    private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        lifecycleScope.launch {
+            lifecycle.withResumed {
+                try {
+                    val granted = result.resultCode == Activity.RESULT_OK && VpnService.prepare(this@XenoActivity) == null
+                    if (granted && model.network.usesVpn()) {
+                        ServiceDiagnostics.event(this@XenoActivity, ServiceStage.Authorization, "用户已授予 VPN 权限")
+                        model.network.start()
+                    } else if (!granted) {
+                        ServiceDiagnostics.event(this@XenoActivity, ServiceStage.Authorization, "用户未授予 VPN 权限")
+                        model.network.showIssue("未授予 VPN 权限。")
+                    }
+                } catch (error: RuntimeException) {
+                    model.network.reportFailure(ServiceStage.Authorization, error)
+                } finally {
+                    permissionPending = false
+                }
+            }
         }
     }
 
@@ -114,7 +134,9 @@ class XenoActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        permissionPending = savedInstanceState?.getBoolean("vpn_permission_pending") == true
+        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        applyEdgeToEdge(dark)
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             XenoApp(
@@ -130,12 +152,24 @@ class XenoActivity : ComponentActivity() {
                     exportDocument.launch("xenobox-config.txt")
                 },
                 openLink = ::openLink,
-                onBarsChanged = { dark ->
-                    val bars = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
-                    enableEdgeToEdge(bars, bars)
-                },
+                openSystemPermissions = ::openSystemPermissions,
+                onBarsChanged = ::applyEdgeToEdge,
             )
         }
+    }
+
+    private fun applyEdgeToEdge(dark: Boolean) {
+        val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+        enableEdgeToEdge(bars, bars)
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("vpn_permission_pending", permissionPending)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onStart() {
@@ -160,8 +194,9 @@ class XenoActivity : ComponentActivity() {
     }
 
     private fun toggleConnection() {
-        val state = model.network.status.value.state
-        if (state == BaseService.State.Stopping) return
+        val status = model.network.status.value
+        val state = status.state
+        if (permissionPending || status.commandPending || state == BaseService.State.Stopping) return
         model.network.clearIssue()
         if (state.canStop) {
             model.network.stop()
@@ -171,8 +206,27 @@ class XenoActivity : ComponentActivity() {
             model.notify("请先在配置页导入或选择一个配置。")
             return
         }
-        val request = if (model.network.usesVpn()) VpnService.prepare(this) else null
-        if (request == null) model.network.start() else vpnPermission.launch(request)
+        try {
+            val request = if (model.network.usesVpn()) VpnService.prepare(this) else null
+            if (request == null) {
+                model.network.start()
+            } else {
+                ServiceDiagnostics.event(this, ServiceStage.Authorization, "已打开 Android VPN 授权")
+                permissionPending = true
+                vpnPermission.launch(request)
+            }
+        } catch (error: RuntimeException) {
+            permissionPending = false
+            model.network.reportFailure(ServiceStage.Authorization, error)
+        }
+    }
+
+    private fun openSystemPermissions() {
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        } catch (_: ActivityNotFoundException) {
+            model.notify("无法打开 Android 应用设置。")
+        }
     }
 
     private fun allowNotifications() {

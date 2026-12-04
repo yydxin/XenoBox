@@ -414,8 +414,8 @@ internal fun ConfigurationActions(menu: MutableState<ConfigMenu?>) {
         Triple(Icons.Default.Add, "添加配置", ConfigMenu.Add),
         Triple(Icons.Default.MoreVert, "配置更多菜单", ConfigMenu.More),
     )) {
-        IconButton(shape = ContinuousCorners(18.dp), onClick = {
+        ChromeIconButton(label, onClick = {
             menu.value = if (menu.value == target) null else target
-        }) { Icon(icon, label) }
+        }) { Icon(icon, null) }
     }
 }

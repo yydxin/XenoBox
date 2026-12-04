@@ -4,6 +4,7 @@ import android.os.SystemClock
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.AbstractInstance
 import io.nekohasekai.sagernet.bg.GuardedProcessPool
+import io.nekohasekai.sagernet.bg.ServiceStage
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.fmt.ConfigBuildResult
@@ -52,8 +53,10 @@ abstract class BoxInstance(
         box = Libcore.newSingBoxInstance(config.config, LocalResolverImpl)
     }
 
-    open suspend fun init() {
+    internal suspend fun init(phase: (ServiceStage) -> Unit = {}) {
+        phase(ServiceStage.Configuration)
         buildConfig()
+        phase(ServiceStage.Plugin)
         for ((chain) in config.externalIndex) {
             chain.entries.forEachIndexed { index, (port, profile) ->
                 when (val bean = profile.requireBean()) {
@@ -86,6 +89,7 @@ abstract class BoxInstance(
                 }
             }
         }
+        phase(ServiceStage.CoreConfig)
         loadConfig()
     }
 

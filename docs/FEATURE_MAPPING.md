@@ -26,7 +26,7 @@
 | 本地备份 | `BackupFragment` | 设置 → 数据管理 → 本地备份 | 提取原版本 1 JSON 格式及类型化 Parcel | 源码；兼容恢复未进行真机测试 |
 | NAT 检测 | `StunActivity`、`Libcore.stunTest` | 工具 → 网络诊断 | 原 Go STUN；需明确服务器和用户操作 | 未测 |
 | Web 控制面板 | `WebviewFragment`、Clash API | 设置 → 数据管理 → 活动连接 | Compose 调用本机 API 列表，支持断开单项或全部 | 未测；完整 yacd 功能尚未迁移 |
-| 诊断与日志 | `LogcatFragment`、V1 诊断页 | 工具 → 运行日志；设置 → 日志与诊断 | 只展示经脱敏的运行状态、设备网络及应用元数据 | 源码 |
+| 诊断与日志 | `LogcatFragment`、V1 诊断页、Go 核心日志 | 工具 → 运行日志、设置 → 日志与诊断、主页失败入口 | 展示本地运行事件、脱敏的启动阶段和调用栈、上游日志的安全摘要 | 本版设备未测 |
 | IP、壁纸、胶囊、每日及历史流量 | V1 各数据仓储及 `CapsuleService` | 工具、主页、设置各入口 | 沿用 V1 持久化和运行时实现 | IP 错误路径有单元测试；真机流程未测 |
 | 关于、贡献者、许可证 | 上游 `AUTHORS`、`LICENSE`、V1 关于页 | 设置 → 关于 | 保留原图标和署名；显示实际版本 | 源码 |
 
@@ -51,7 +51,7 @@
 | 测试地址、Clash API | `connectionTestURL`、`enableClashAPI` | 高级配置 → 其他；连接测试与本机活动连接 | 未测 |
 | 网络变化及唤醒时重置连接 | `networkChangeResetConnections`、`wakeResetConnections` | 高级配置 → 其他；沿用上游系统事件处理 | 未测 |
 | TLS 和证书验证选项 | `globalAllowInsecure`、`allowInsecureOnRequest`、`appTLSVersion` | 高级配置 → 其他 | 未测 |
-| 原主题及导航样式 | `appTheme`、`nightTheme`、`showBottomBar` | 外观与主题采用 V1/V2 偏好；悬浮底部导航为新版固定结构 | 模拟器通过主题切换 |
+| 原主题及导航样式 | `appTheme`、`nightTheme`、`showBottomBar` | 外观与主题读取 V1/V2 偏好。新版导航有文字、纯图标两种模式 | 历史版本验证了主题切换。本版设备未测 |
 
 手动输入和节点参数编辑覆盖 SOCKS、HTTP、Shadowsocks、VMess、VLESS、Trojan、Trojan-Go、Mieru、Naïve、Hysteria、TUIC、SSH、WireGuard、ShadowTLS、AnyTLS、自定义配置及链式代理。各协议专有选项界面的对等性和服务器连通性仍需验收。
 

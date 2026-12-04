@@ -1,6 +1,9 @@
 package io.xenobox.android.data
 
 import android.content.Context
+import io.nekohasekai.sagernet.bg.ServiceDiagnostics
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import libcore.Libcore
@@ -9,21 +12,30 @@ import java.io.RandomAccessFile
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
-internal data class LogEntry(val time: String, val level: String, val source: String, val message: String) {
+internal data class LogEntry(
+    val time: String,
+    val level: String,
+    val source: String,
+    val message: String,
+    val details: String = "",
+    val epochMillis: Long = 0L,
+) {
     fun line() = "$time  $level  $source  $message"
+    fun export() = if (details.isBlank()) line() else "${line()}\n$details"
 }
 
 internal object DiagnosticLog {
     private val events = MutableStateFlow<List<LogEntry>>(emptyList())
     private val clock = DateTimeFormatter.ofPattern("HH:mm:ss")
-    private val level = Regex("""\b(DEBUG|TRACE|INFO|WARN(?:ING)?|ERROR|FATAL|PANIC)\b""", RegexOption.IGNORE_CASE)
+    private val level = Regex("""^[^\p{L}\[]*(?:\[)?(DEBUG|TRACE|INFO|WARN(?:ING)?|ERROR|FATAL|PANIC)(?=\W)""", RegexOption.IGNORE_CASE)
     private val time = Regex("""\b\d{2}:\d{2}:\d{2}\b""")
 
     fun info(source: String, message: String) = append("INFO", source, message)
     fun warn(source: String, message: String) = append("WARN", source, message)
 
     private fun append(level: String, source: String, message: String) {
-        val entry = LogEntry(LocalTime.now().format(clock), level, source, message)
+        val now = System.currentTimeMillis()
+        val entry = LogEntry(LocalTime.now().format(clock), level, source, message, epochMillis = now)
         events.update { list ->
             val previous = list.lastOrNull()
             if (previous?.source == source && previous.message == message) list else (list + entry).takeLast(100)
@@ -43,12 +55,16 @@ internal object DiagnosticLog {
                     .mapNotNull(::projectCoreMessage).toList().takeLast(250)
             }
         }.getOrDefault(emptyList())
-        return (core + events.value).takeLast(350)
+        val journal = ServiceDiagnostics.snapshot(context).map { item ->
+            val stamp = Instant.ofEpochMilli(item.timestamp).atZone(ZoneId.systemDefault()).format(clock)
+            LogEntry(stamp, item.level, item.source, item.summary, item.details, item.timestamp)
+        }
+        return (core + (journal + events.value).sortedBy(LogEntry::epochMillis)).takeLast(350)
     }
 
     // Only print fixed descriptions classified from core records. Original text can contain addresses and credentials.
     private fun projectCoreMessage(line: String): LogEntry? {
-        val rawLevel = level.find(line)?.value?.uppercase() ?: return null
+        val rawLevel = level.find(line)?.groupValues?.get(1)?.uppercase() ?: return null
         val severity = when (rawLevel) {
             "DEBUG", "TRACE" -> "DEBUG"
             "ERROR", "FATAL", "PANIC" -> "ERROR"
@@ -71,11 +87,13 @@ internal object DiagnosticLog {
             severity == "ERROR" || severity == "WARN" -> "核心报告异常"
             else -> "核心运行事件"
         }
-        return LogEntry(time.find(line)?.value ?: "—", severity, "Go 核心", description)
+        return LogEntry(time.find(line)?.value ?: "—", severity, "Go 核心", description,
+            ServiceDiagnostics.safeCoreDetails(line))
     }
 
-    fun clear() {
-        Libcore.nekoLogClear()
+    fun clear(context: Context) {
+        check(ServiceDiagnostics.clear(context)) { "Diagnostic journal unavailable" }
         events.value = emptyList()
+        Libcore.nekoLogClear()
     }
 }

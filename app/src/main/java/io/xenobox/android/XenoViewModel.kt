@@ -12,6 +12,7 @@ import io.xenobox.android.data.ConfigurationRepository
 import io.xenobox.android.data.GroupEdit
 import io.xenobox.android.data.Removal
 import io.xenobox.android.data.V2Preferences
+import io.xenobox.android.data.BlurTarget
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
@@ -353,6 +354,14 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
         mutableGroup.value = io { configurations.initialGroup() }
         mutableSelected.value = io { configurations.selectedProfile() }
         network.refresh()
+    }
+
+    fun setBlur(target: BlurTarget, enabled: Boolean) = viewModelScope.launch {
+        perform("无法保存模糊设置。") { v2Preferences.setBlur(target, enabled) }
+    }
+
+    fun setHideNavigationLabels(hidden: Boolean) = viewModelScope.launch {
+        perform("无法保存导航栏设置。") { v2Preferences.setHideNavigationLabels(hidden) }
     }
 
     fun setManualColor(color: Int?) = viewModelScope.launch { v2Preferences.setManualColor(color) }

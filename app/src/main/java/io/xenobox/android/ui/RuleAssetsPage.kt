@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun RuleAssetsPage(model: XenoViewModel, opacity: Float, back: () -> Unit) {
+internal fun RuleAssetsPage(model: XenoViewModel, opacity: Float) {
     val context = LocalContext.current
     val repository = remember(context) { RuleAssetsRepository(context.applicationContext) }
     val scope = rememberCoroutineScope()
@@ -56,7 +56,6 @@ internal fun RuleAssetsPage(model: XenoViewModel, opacity: Float, back: () -> Un
             "已导入资产。"
         }
     }
-    ActionRow("规则资产", "返回路由规则", opacity, action = back)
     Panel(opacity) {
         TextButton(shape = ContinuousCorners(18.dp), onClick = { open.launch(arrayOf("*/*")) }, enabled = !busy) { Text("导入 .db 文件") }
         Supporting("同名文件会被替换。请仅选择信任来源提供的规则资产。")

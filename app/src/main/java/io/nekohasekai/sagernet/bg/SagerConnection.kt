@@ -25,7 +25,7 @@ class SagerConnection(
             get() = when (DataStore.serviceMode) {
                 Key.MODE_PROXY -> ProxyService::class
                 Key.MODE_VPN -> VpnService::class
-                else -> throw UnknownError()
+                else -> error("Invalid network service mode")
             }.java
 
         const val CONNECTION_ID_SHORTCUT = 0
@@ -60,44 +60,40 @@ class SagerConnection(
 
     private var connectionActive = false
     private var callbackRegistered = false
-    private var callback: Callback? = null
+    @Volatile private var callback: Callback? = null
     private val serviceCallback = object : ISagerNetServiceCallback.Stub() {
 
         override fun stateChanged(state: Int, profileName: String?, msg: String?) {
-            if (state < 0) return // skip private
-            val s = BaseService.State.values()[state]
-            DataStore.serviceState = s
-            val callback = callback ?: return
+            val s = BaseService.State.entries.getOrNull(state) ?: return
+            val target = callback ?: return
             runOnMainDispatcher {
-                callback.stateChanged(s, profileName, msg)
+                if (target === callback && connectionActive) {
+                    DataStore.serviceState = s
+                    target.stateChanged(s, profileName, msg)
+                }
             }
         }
 
         override fun cbSpeedUpdate(stats: SpeedDisplayData) {
-            val callback = callback ?: return
-            runOnMainDispatcher {
-                callback.cbSpeedUpdate(stats)
-            }
+            dispatch { it.cbSpeedUpdate(stats) }
         }
 
         override fun cbTrafficUpdate(stats: TrafficData) {
-            val callback = callback ?: return
-            runOnMainDispatcher {
-                callback.cbTrafficUpdate(stats)
-            }
+            dispatch { it.cbTrafficUpdate(stats) }
         }
 
         override fun cbSelectorUpdate(id: Long) {
-            val callback = callback ?: return
-            runOnMainDispatcher {
-                callback.cbSelectorUpdate(id)
-            }
+            dispatch { it.cbSelectorUpdate(id) }
         }
 
         override fun missingPlugin(profileName: String, pluginName: String) {
-            val callback = callback ?: return
+            dispatch { it.missingPlugin(profileName, pluginName) }
+        }
+
+        private fun dispatch(action: (Callback) -> Unit) {
+            val target = callback ?: return
             runOnMainDispatcher {
-                callback.missingPlugin(profileName, pluginName)
+                if (target === callback && connectionActive) action(target)
             }
         }
 
@@ -160,8 +156,13 @@ class SagerConnection(
         connectionActive = true
         check(this.callback == null)
         this.callback = callback
-        val intent = Intent(context, serviceClass).setAction(Action.SERVICE)
-        context.bindService(intent, this, Context.BIND_AUTO_CREATE)
+        try {
+            val intent = Intent(context, serviceClass).setAction(Action.SERVICE)
+            check(context.bindService(intent, this, Context.BIND_AUTO_CREATE)) { "Service binding rejected" }
+        } catch (error: RuntimeException) {
+            disconnect(context)
+            throw error
+        }
     }
 
     fun disconnect(context: Context) {

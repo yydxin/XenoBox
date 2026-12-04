@@ -40,7 +40,10 @@ class VpnService : BaseVpnService(),
     override suspend fun startProcesses() {
         DataStore.vpnService = this
         super.startProcesses() // launch proxy instance
+        if (conn == null) throw MissingVpnInterfaceException()
     }
+
+    internal class MissingVpnInterfaceException : IllegalStateException("Missing TUN inbound in VPN mode")
 
     override var wakeLock: PowerManager.WakeLock? = null
 
@@ -52,9 +55,13 @@ class VpnService : BaseVpnService(),
 
     @Suppress("EXPERIMENTAL_API_USAGE")
     override fun killProcesses() {
-        conn?.close()
-        conn = null
-        super.killProcesses()
+        try {
+            super.killProcesses()
+        } finally {
+            val descriptor = conn
+            conn = null
+            descriptor?.close()
+        }
     }
 
     override fun onBind(intent: Intent) = when (intent.action) {
@@ -68,23 +75,24 @@ class VpnService : BaseVpnService(),
         ServiceNotification(this, profileName, "service-vpn")
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (DataStore.serviceMode == Key.MODE_VPN) {
-            if (prepare(this) != null) {
-                startActivity(
-                    Intent(
-                        this, VpnRequestActivity::class.java
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            } else return super<BaseService.Interface>.onStartCommand(intent, flags, startId)
+        if (DataStore.serviceMode != Key.MODE_VPN) {
+            stopRunner()
+            return Service.START_NOT_STICKY
         }
-        stopRunner()
+        try {
+            if (prepare(this) == null) return super<BaseService.Interface>.onStartCommand(intent, flags, startId)
+            val message = getString(R.string.vpn_permission_denied)
+            ServiceDiagnostics.event(this, ServiceStage.Authorization, "VPN 授权未授予或已撤销")
+            startActivity(Intent(this, VpnRequestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            stopRunner(msg = message)
+        } catch (error: Exception) {
+            stopRunner(msg = ServiceDiagnostics.failure(this, ServiceStage.Authorization, error))
+        }
         return Service.START_NOT_STICKY
     }
 
-    inner class NullConnectionException : NullPointerException(),
-        BaseService.ExpectedException {
-        override fun getLocalizedMessage() = getString(R.string.reboot_required)
-    }
+    private class NullConnectionException :
+        IllegalStateException("VpnService.Builder.establish() returned null")
 
     fun startVpn(tunOptionsJson: String, tunPlatformOptionsJson: String): Int {
 //        Logs.d(tunOptionsJson)
@@ -124,16 +132,15 @@ class VpnService : BaseVpnService(),
         }
 
         updateUnderlyingNetwork(builder)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(metered)
 
         // app route
         val packageName = packageName
         val proxyApps = DataStore.proxyApps
         var bypass = DataStore.bypass
         val workaroundSYSTEM = false /* DataStore.tunImplementation == TunImplementation.SYSTEM */
-        val needBypassRootUid = workaroundSYSTEM || data.proxy!!.config.trafficMap.values.any {
-            it[0].hysteriaBean?.protocol == HysteriaBean.PROTOCOL_FAKETCP
-        }
+        val needBypassRootUid = workaroundSYSTEM || data.proxy?.config?.trafficMap?.values?.any { chain ->
+            chain.firstOrNull()?.hysteriaBean?.protocol == HysteriaBean.PROTOCOL_FAKETCP
+        } == true
 
         if (proxyApps || needBypassRootUid) {
             val individual = mutableSetOf<String>()
@@ -194,21 +201,21 @@ class VpnService : BaseVpnService(),
 
         metered = DataStore.meteredNetwork
         if (Build.VERSION.SDK_INT >= 29) builder.setMetered(metered)
-        conn = builder.establish() ?: throw NullConnectionException()
-
-        return conn!!.fd
+        val descriptor = builder.establish() ?: throw NullConnectionException()
+        conn = descriptor
+        return descriptor.fd
     }
 
     fun updateUnderlyingNetwork(builder: Builder? = null) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-            SagerNet.underlyingNetwork?.let {
-                builder?.setUnderlyingNetworks(arrayOf(SagerNet.underlyingNetwork))
-                    ?: setUnderlyingNetworks(arrayOf(SagerNet.underlyingNetwork))
-            }
-        }
+        val networks = SagerNet.underlyingNetwork?.let { arrayOf(it) }
+        if (builder != null) builder.setUnderlyingNetworks(networks)
+        else if (conn != null) setUnderlyingNetworks(networks)
     }
 
-    override fun onRevoke() = stopRunner()
+    override fun onRevoke() {
+        ServiceDiagnostics.event(this, ServiceStage.Authorization, "Android 撤销 VPN 授权")
+        stopRunner(msg = getString(R.string.vpn_permission_denied))
+    }
 
     override fun onDestroy() {
         DataStore.vpnService = null

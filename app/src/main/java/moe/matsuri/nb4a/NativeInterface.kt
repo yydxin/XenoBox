@@ -8,6 +8,8 @@ import android.os.Build.VERSION_CODES
 import androidx.annotation.RequiresApi
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.ServiceNotification
+import io.nekohasekai.sagernet.bg.ServiceDiagnostics
+import io.nekohasekai.sagernet.bg.ServiceStage
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.Logs
@@ -28,10 +30,17 @@ class NativeInterface : BoxPlatformInterface, NB4AInterface {
     }
 
     override fun openTun(singTunOptionsJson: String, tunPlatformOptionsJson: String): Long {
-        if (DataStore.vpnService == null) {
-            throw Exception("no VpnService")
+        val context = SagerNet.application
+        ServiceDiagnostics.event(context, ServiceStage.Tun, "开始建立接口")
+        return try {
+            val vpn = checkNotNull(DataStore.vpnService)
+            vpn.startVpn(singTunOptionsJson, tunPlatformOptionsJson).toLong().also {
+                ServiceDiagnostics.event(context, ServiceStage.Tun, "Android 已建立接口")
+            }
+        } catch (error: Exception) {
+            ServiceDiagnostics.failure(context, ServiceStage.Tun, error)
+            throw java.io.IOException("Android VPN TUN setup failed", error)
         }
-        return DataStore.vpnService!!.startVpn(singTunOptionsJson, tunPlatformOptionsJson).toLong()
     }
 
     override fun useProcFS(): Boolean {

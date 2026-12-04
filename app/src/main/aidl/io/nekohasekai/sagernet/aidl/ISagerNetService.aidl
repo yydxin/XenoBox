@@ -11,4 +11,5 @@ interface ISagerNetService {
 
   int urlTest();
   long getConnectedAt();
+  String getLastFailure();
 }

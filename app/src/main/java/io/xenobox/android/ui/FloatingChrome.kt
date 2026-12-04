@@ -1,0 +1,211 @@
+package io.xenobox.android.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.nekohasekai.sagernet.R
+
+internal val HeaderHeight = 52.dp
+internal val HeaderTopMargin = 8.dp
+internal val NavigationBottomMargin = 12.dp
+internal val CompactNavigationHeight = 52.dp
+internal val LabeledNavigationHeight = 68.dp
+
+@Composable
+private fun ChromeCapsule(
+    layer: BackdropSource?,
+    radius: Dp,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.shadow(2.dp, CircleShape, clip = false).clip(CircleShape)) {
+        Backdrop(layer, radius, colors.background, Modifier.matchParentSize())
+        Box(Modifier.matchParentSize().background(tint))
+        CompositionLocalProvider(LocalContentColor provides colors.onSurface) { content() }
+    }
+}
+
+private data class HeaderTitle(val text: String, val brand: Boolean, val back: Boolean)
+
+@Composable
+internal fun FloatingHeader(
+    title: String,
+    brand: Boolean,
+    back: (() -> Unit)?,
+    configuration: Boolean,
+    configMenu: androidx.compose.runtime.MutableState<ConfigMenu?>,
+    switchTheme: () -> Unit,
+    scrolled: Boolean,
+    layer: BackdropSource?,
+    radius: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val tint by animateColorAsState(colors.surfaceContainer.copy(alpha = when {
+        radius > 1.dp && scrolled -> .70f
+        radius > 1.dp -> .58f
+        scrolled -> .91f
+        else -> .82f
+    }), tween(230), label = "顶部胶囊背景")
+    Box(modifier.fillMaxWidth()
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+        .padding(horizontal = 16.dp).padding(top = HeaderTopMargin), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(Modifier.widthIn(max = 460.dp).fillMaxWidth().height(HeaderHeight)) {
+            val actionWidth by animateDpAsState(if (configuration) 144.dp else HeaderHeight, tween(240),
+                label = "顶部操作宽度")
+            val titleLimit = (maxWidth - actionWidth - 10.dp).coerceAtLeast(1.dp)
+            ChromeCapsule(layer, radius, tint,
+                Modifier.align(Alignment.CenterStart).widthIn(max = titleLimit).height(HeaderHeight)
+                    .animateContentSize(tween(240), alignment = Alignment.CenterStart)) {
+                AnimatedContent(HeaderTitle(title, brand, back != null), transitionSpec = {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(110))
+                }, label = "悬浮标题") { page ->
+                    Row(Modifier.height(HeaderHeight).padding(end = 16.dp, start = if (page.back) 2.dp else 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (page.back && back != null) {
+                            ChromeIconButton("返回", onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) }
+                        } else if (page.brand) {
+                            Image(painterResource(R.mipmap.ic_launcher_foreground), null, Modifier.size(30.dp))
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(page.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            ChromeCapsule(layer, radius, tint,
+                Modifier.align(Alignment.CenterEnd).size(actionWidth, HeaderHeight)) {
+                AnimatedContent(configuration, modifier = Modifier.align(Alignment.Center),
+                    transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(110)) }, label = "顶部操作") { config ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (config) ConfigurationActions(configMenu)
+                        else ChromeIconButton("切换深浅主题", onClick = switchTheme) {
+                            if (colors.background.luminance() < .5f) {
+                                Icon(painterResource(R.drawable.ic_baseline_wb_sunny_24), null, Modifier.size(22.dp))
+                            } else {
+                                Text("☾", style = MaterialTheme.typography.titleLarge)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ChromeIconButton(label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) .85f else 1f,
+        spring(dampingRatio = .65f, stiffness = 490f), label = "图标操作按压")
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+        shape = CircleShape, interactionSource = interactions) {
+        Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) { icon() }
+    }
+}
+
+@Composable
+internal fun FloatingNavigation(
+    selected: Tab,
+    hideLabels: Boolean,
+    height: Dp,
+    labeledHeight: Dp,
+    onSelect: (Tab) -> Unit,
+    layer: BackdropSource?,
+    radius: Dp,
+    modifier: Modifier = Modifier,
+    preview: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val tint by animateColorAsState(colors.surfaceContainer.copy(alpha = if (radius > 1.dp) .66f else .88f),
+        tween(235), label = "导航胶囊背景")
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        ChromeCapsule(layer, radius, tint, Modifier.widthIn(max = 414.dp).fillMaxWidth().height(height)) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val edge = 4.dp
+                val slot = ((maxWidth - edge * 2) / Tab.entries.size).coerceAtLeast(1.dp)
+                val progress by animateFloatAsState(selected.ordinal.toFloat(), tween(340), label = "导航选中位置")
+                val pillHeight = (height - 10.dp).coerceAtLeast(1.dp)
+                Box(Modifier.align(Alignment.CenterStart).offset(x = edge + slot * progress + 2.dp)
+                    .size((slot - 4.dp).coerceAtLeast(1.dp), pillHeight).background(colors.primary, CircleShape))
+                Row(Modifier.fillMaxSize().padding(horizontal = edge).selectableGroup()) {
+                    Tab.entries.forEach { tab ->
+                        val current = tab == selected
+                        val color by animateColorAsState(if (current) colors.onPrimary else colors.onSurfaceVariant,
+                            tween(245), label = "导航前景色")
+                        val interactions = remember { MutableInteractionSource() }
+                        val pressed by interactions.collectIsPressedAsState()
+                        val scale by animateFloatAsState(when {
+                            pressed -> .86f
+                            current -> 1.07f
+                            else -> 1f
+                        }, spring(dampingRatio = .7f, stiffness = 440f), label = "导航图标位置和大小")
+                        Column(Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
+                            .selectable(current, interactionSource = interactions, indication = androidx.compose.material3.ripple(),
+                                role = Role.Tab, onClick = { onSelect(tab) })
+                            .semantics { contentDescription = if (preview) "预览${tab.title}" else tab.title },
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Icon(tab.icon, null, Modifier.size(21.dp).graphicsLayer { scaleX = scale; scaleY = scale }, tint = color)
+                            val extraHeight = labeledHeight - CompactNavigationHeight
+                            val labelHeight = (height - CompactNavigationHeight).coerceIn(0.dp, extraHeight)
+                            val captionOpacity = (labelHeight / extraHeight).coerceIn(0f, 1f)
+                            if (!hideLabels || labelHeight > 0.dp) {
+                                Box(Modifier.height(labelHeight).clearAndSetSemantics {}.clipToBounds(),
+                                    contentAlignment = Alignment.BottomCenter) {
+                                    Text(tab.title, color = color.copy(alpha = captionOpacity), maxLines = 1,
+                                        style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

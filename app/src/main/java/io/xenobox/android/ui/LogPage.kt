@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -41,7 +44,7 @@ internal fun ServiceLogPage(model: XenoViewModel, opacity: Float) {
     var detail by remember { mutableStateOf<LogEntry?>(null) }
     var stagedExport by remember { mutableStateOf("") }
     val visible = remember(entries, level, filter) {
-        entries.filter { (level == "全部" || it.level == level) && it.line().contains(filter, true) }
+        entries.filter { (level == "全部" || it.level == level) && (it.line().contains(filter, true) || it.details.contains(filter, true)) }
     }
     LaunchedEffect(owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -83,15 +86,17 @@ internal fun ServiceLogPage(model: XenoViewModel, opacity: Float) {
                 }
                 FlowRow {
                     TextButton(onClick = { autoScroll = !autoScroll }) { Text(if (autoScroll) "暂停滚动" else "自动滚动") }
-                    TextButton(onClick = { copy(visible.joinToString("\n", transform = LogEntry::line)) },
+                    TextButton(onClick = { copy(visible.joinToString("\n\n", transform = LogEntry::export)) },
                         enabled = visible.isNotEmpty()) { Text("复制结果") }
+                    TextButton(onClick = { copy(entries.joinToString("\n\n", transform = LogEntry::export)) },
+                        enabled = entries.isNotEmpty() && visible.size != entries.size) { Text("复制全部") }
                     TextButton(onClick = {
-                        stagedExport = visible.joinToString("\n", transform = LogEntry::line)
+                        stagedExport = visible.joinToString("\n\n", transform = LogEntry::export)
                         export.launch("XenoBox-logs.txt")
                     }, enabled = visible.isNotEmpty()) { Text("导出") }
                     TextButton(onClick = { confirmClear = true }, enabled = entries.isNotEmpty()) { Text("清空") }
                 }
-                if (entries.isEmpty()) Supporting("暂无日志。可在高级配置启用核心日志等级并重启服务进程。")
+                if (entries.isEmpty()) Supporting("暂无日志。启动服务后，这里会记录各阶段和失败详情。")
             }
         }
         items(visible) { entry ->
@@ -106,13 +111,19 @@ internal fun ServiceLogPage(model: XenoViewModel, opacity: Float) {
     }
     detail?.let { entry ->
         AlertDialog(onDismissRequest = { detail = null }, shape = ContinuousCorners(24.dp),
-            title = { Text(entry.source) }, text = { Text(entry.line()) },
-            confirmButton = { TextButton(onClick = { copy(entry.line()); detail = null }) { Text("复制") } },
+            title = { Text(entry.source) },
+            text = {
+                SelectionContainer {
+                    Text(entry.export(), Modifier.heightIn(max = 330.dp).verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { copy(entry.export()); detail = null }) { Text("复制") } },
             dismissButton = { TextButton(onClick = { detail = null }) { Text("关闭") } })
     }
     if (confirmClear) Confirm("清空日志", "清空 XenoBox 核心及本次运行的诊断记录？", { confirmClear = false }) {
         scope.launch {
-            val cleared = withContext(Dispatchers.IO) { runCatching { DiagnosticLog.clear() }.isSuccess }
+            val cleared = withContext(Dispatchers.IO) { runCatching { DiagnosticLog.clear(context) }.isSuccess }
             if (cleared) entries = emptyList()
             model.notify(if (cleared) "日志已清空" else "无法清空核心日志")
         }

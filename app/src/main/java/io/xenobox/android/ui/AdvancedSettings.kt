@@ -3,7 +3,6 @@ package io.xenobox.android.ui
 import android.content.Context
 import android.content.res.XmlResourceParser
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -98,44 +97,41 @@ private fun readSettings(context: Context): List<Setting> = buildList {
     }
 }
 
-private enum class Advanced { Groups, Rules, Assets, Nodes }
-
 @Composable
-internal fun AdvancedSettingsPage(model: XenoViewModel, opacity: Float, openApps: () -> Unit) {
+internal fun AdvancedSettingsPage(
+    model: XenoViewModel,
+    opacity: Float,
+    openApps: () -> Unit,
+    openGroups: () -> Unit,
+    openNodes: () -> Unit,
+    openRules: () -> Unit,
+) {
     val context = LocalContext.current
     val settings = remember(context) { readSettings(context) }
-    var screen by remember { mutableStateOf<Advanced?>(null) }
-    BackHandler(enabled = screen != null) { screen = if (screen == Advanced.Assets) Advanced.Rules else null }
-    when (screen) {
-        Advanced.Groups -> GroupSettings(model, opacity) { screen = null }
-        Advanced.Nodes -> NodeSettings(model, opacity) { screen = null }
-        Advanced.Rules -> RuleSettings(model, opacity, { screen = null }, { screen = Advanced.Assets })
-        Advanced.Assets -> RuleAssetsPage(model, opacity) { screen = Advanced.Rules }
-        null -> {
-            ActionRow("分组管理", "创建分组或编辑订阅", opacity) { screen = Advanced.Groups }
-            ActionRow("节点参数编辑", "修改现有配置的协议参数", opacity) { screen = Advanced.Nodes }
-            ActionRow("路由规则", "配置域名、地址及应用分流", opacity) { screen = Advanced.Rules }
-            ActionRow("应用分流", "选择进入 VPN 或绕过 VPN 的应用", opacity, action = openApps)
-            for ((category, items) in settings.groupBy { it.category }) {
-                Panel(opacity) {
-                    Text(category, style = MaterialTheme.typography.titleMedium)
-                    items.forEach { setting ->
-                        SettingRow(setting) { value ->
-                            if (setting.key == "serviceMode" && model.network.status.value.state.canStop) {
-                                model.notify("请先断开网络服务，再更改服务模式。")
-                                false
-                            } else try {
-                                withContext(Dispatchers.IO) { setting.write(value) }
-                                if (setting.key == "serviceMode") model.network.refresh()
-                                if (model.network.status.value.state.canStop) model.notify("部分设置在下次连接时生效。")
-                                true
-                            } catch (error: kotlinx.coroutines.CancellationException) {
-                                throw error
-                            } catch (_: Exception) {
-                                model.notify("设置保存失败，请重试。")
-                                false
-                            }
-                        }
+    SettingsGroup("配置与路由", listOf(
+        SettingsItem("分组管理", R.drawable.baseline_widgets_24, action = openGroups),
+        SettingsItem("节点参数编辑", R.drawable.ic_action_settings, action = openNodes),
+        SettingsItem("路由规则", R.drawable.ic_action_dns, action = openRules),
+        SettingsItem("应用分流", R.drawable.ic_navigation_apps, action = openApps),
+    ), opacity)
+    for ((category, items) in settings.groupBy { it.category }) {
+        Panel(opacity) {
+            Text(category, style = MaterialTheme.typography.titleMedium)
+            items.forEach { setting ->
+                SettingRow(setting) { value ->
+                    if (setting.key == "serviceMode" && model.network.status.value.state.canStop) {
+                        model.notify("请先断开网络服务，再更改服务模式。")
+                        false
+                    } else try {
+                        withContext(Dispatchers.IO) { setting.write(value) }
+                        if (setting.key == "serviceMode") model.network.refresh()
+                        if (model.network.status.value.state.canStop) model.notify("部分设置在下次连接时生效。")
+                        true
+                    } catch (error: kotlinx.coroutines.CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        model.notify("设置保存失败，请重试。")
+                        false
                     }
                 }
             }
@@ -203,12 +199,11 @@ private fun SettingRow(setting: Setting, write: suspend (String) -> Boolean) {
 }
 
 @Composable
-private fun GroupSettings(model: XenoViewModel, opacity: Float, back: () -> Unit) {
+internal fun GroupSettings(model: XenoViewModel, opacity: Float) {
     val groups by model.groups.collectAsStateWithLifecycle()
     var editor by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<ConfigurationGroup?>(null) }
     var deletion by remember { mutableStateOf<ConfigurationGroup?>(null) }
-    ActionRow("分组管理", "返回高级配置", opacity, action = back)
     ActionRow("新建分组", "支持本地分组及订阅分组", opacity) { target = null; editor = true }
     for (group in groups) Panel(opacity) {
         Text(group.name, style = MaterialTheme.typography.titleMedium)
@@ -287,7 +282,7 @@ private fun GroupDialog(group: ConfigurationGroup?, subscription: SubscriptionEd
 }
 
 @Composable
-private fun RuleSettings(model: XenoViewModel, opacity: Float, back: () -> Unit, assets: () -> Unit) {
+internal fun RuleSettings(model: XenoViewModel, opacity: Float, assets: () -> Unit) {
     val scope = rememberCoroutineScope()
     var revision by remember { mutableStateOf(0) }
     val rules by produceState(emptyList<RuleEntity>(), revision) {
@@ -311,7 +306,6 @@ private fun RuleSettings(model: XenoViewModel, opacity: Float, back: () -> Unit,
             }
         }
     }
-    ActionRow("路由规则", "返回高级配置", opacity, action = back)
     ActionRow("规则资产", "导入或更新规则数据库", opacity, action = assets)
     ActionRow("添加路由规则", null, opacity) { editor = RuleEntity(enabled = true) }
     ActionRow("恢复默认路由规则", "替换现有路由规则", opacity) { reset = true }
@@ -400,7 +394,7 @@ private fun RuleDialog(initial: RuleEntity, outbounds: List<Pair<Long, String>>,
 }
 
 @Composable
-private fun NodeSettings(model: XenoViewModel, opacity: Float, back: () -> Unit) {
+internal fun NodeSettings(model: XenoViewModel, opacity: Float) {
     val groups by model.groups.collectAsStateWithLifecycle()
     val status by model.network.status.collectAsStateWithLifecycle()
     val selected by model.selected.collectAsStateWithLifecycle()
@@ -409,7 +403,6 @@ private fun NodeSettings(model: XenoViewModel, opacity: Float, back: () -> Unit)
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<Pair<ConfigurationNode, NodeEditor>?>(null) }
     var loading by remember { mutableStateOf(false) }
-    ActionRow("节点参数编辑", "返回高级配置", opacity, action = back)
     val group = groups.firstOrNull { it.id == groupId }
     if (group == null) {
         groups.forEach { item ->

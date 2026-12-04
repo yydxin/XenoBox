@@ -57,7 +57,9 @@ class ServiceNotification(
         }
     }
 
-    var listenPostSpeed = true
+    @Volatile var listenPostSpeed = true
+    @Volatile private var destroyed = false
+    private var screenReceiverRegistered = false
 
     suspend fun postNotificationSpeedUpdate(stats: SpeedDisplayData) {
         useBuilder {
@@ -142,10 +144,15 @@ class ServiceNotification(
         builder.color = service.getColorAttr(R.attr.colorPrimary)
         show()
 
-        service.registerReceiver(this, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_SCREEN_OFF)
-        })
+        try {
+            ContextCompat.registerReceiver(service, this, IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }, ContextCompat.RECEIVER_NOT_EXPORTED)
+            screenReceiverRegistered = true
+        } catch (error: Exception) {
+            ServiceDiagnostics.failure(service, ServiceStage.Notification, error)
+        }
 
         runOnMainDispatcher {
             updateActions()
@@ -203,6 +210,7 @@ class ServiceNotification(
     }
 
     private suspend fun update() = useBuilder {
+        if (destroyed) return@useBuilder
         val context = service as Service
         if (Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -216,12 +224,21 @@ class ServiceNotification(
     }
 
     fun destroy() {
+        if (destroyed) return
+        destroyed = true
         listenPostSpeed = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            (service as Service).stopForeground(Service.STOP_FOREGROUND_REMOVE)
-        } else {
-            (service as Service).stopForeground(true)
+        val context = service as Service
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                context.stopForeground(Service.STOP_FOREGROUND_REMOVE)
+            } else {
+                context.stopForeground(true)
+            }
+        } finally {
+            if (screenReceiverRegistered) {
+                screenReceiverRegistered = false
+                context.unregisterReceiver(this)
+            }
         }
-        service.unregisterReceiver(this)
     }
 }

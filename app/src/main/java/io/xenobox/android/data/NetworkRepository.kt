@@ -4,12 +4,16 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.RemoteException
+import android.os.Handler
+import android.os.Looper
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.aidl.ISagerNetService
 import io.nekohasekai.sagernet.aidl.SpeedDisplayData
 import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.bg.SagerConnection
+import io.nekohasekai.sagernet.bg.ServiceDiagnostics
+import io.nekohasekai.sagernet.bg.ServiceStage
 import io.nekohasekai.sagernet.database.DataStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +25,7 @@ data class ConnectionStatus(
     val uploadRate: Long = 0L,
     val downloadRate: Long = 0L,
     val issue: String? = null,
+    val commandPending: Boolean = false,
 ) {
     val label: String
         get() = when (state) {
@@ -36,24 +41,17 @@ data class DeviceNetwork(val online: Boolean, val label: String)
 class NetworkRepository(private val context: Context) : SagerConnection.Callback {
     private val mutable = MutableStateFlow(ConnectionStatus())
     val status = mutable.asStateFlow()
-    private var lastEvent: Pair<BaseService.State, String?>? = null
-
-    private fun record(status: ConnectionStatus) {
-        val event = status.state to status.issue
-        if (lastEvent == event) return
-        lastEvent = event
-        if (status.issue != null) DiagnosticLog.warn("网络服务", status.issue)
-        else when (status.state) {
-            BaseService.State.Connecting -> DiagnosticLog.info("网络服务", "启动服务并加载配置")
-            BaseService.State.Connected -> DiagnosticLog.info("网络服务", "服务已连接")
-            BaseService.State.Stopping, BaseService.State.Stopped -> DiagnosticLog.info("网络服务", status.label)
-            BaseService.State.Idle -> Unit
-        }
-    }
-
-    private val connection = SagerConnection(SagerConnection.CONNECTION_ID_XENO)
+    private var connection = SagerConnection(SagerConnection.CONNECTION_ID_XENO)
     private val consumers = mutableSetOf<Any>()
     private var mode: String? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val commandTimeout = Runnable {
+        if (mutable.value.commandPending) {
+            completeCommand()
+            val error = java.util.concurrent.TimeoutException("Service state callback timeout")
+            reportFailure(ServiceStage.Binder, error)
+        }
+    }
 
     // Called by the main process on the Android main thread.
     fun acquire(consumer: Any) {
@@ -65,8 +63,15 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
         val next = DataStore.serviceMode
         if (consumers.isEmpty() || mode == next) return
         if (mode != null) connection.disconnect(context)
-        mode = next
-        connection.connect(context, this)
+        val fresh = SagerConnection(SagerConnection.CONNECTION_ID_XENO)
+        connection = fresh
+        try {
+            fresh.connect(context, this)
+            mode = next
+        } catch (error: RuntimeException) {
+            mode = null
+            reportFailure(ServiceStage.Binder, error)
+        }
     }
 
     fun release(consumer: Any) {
@@ -74,20 +79,42 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
         if (consumers.isNotEmpty() || mode == null) return
         connection.disconnect(context)
         mode = null
-        mutable.value = ConnectionStatus()
+        completeCommand()
+        mutable.value = ConnectionStatus(issue = mutable.value.issue)
     }
 
     fun start() {
+        val current = mutable.value
+        if (current.commandPending || current.state.canStop || current.state == BaseService.State.Stopping) return
+        refresh()
+        sendCommand(ServiceStage.Dispatch) { checkNotNull(SagerNet.startService()) }
+    }
+
+    fun stop() {
+        if (mutable.value.state.canStop) sendCommand(ServiceStage.Cleanup) { SagerNet.stopService() }
+    }
+
+    private fun sendCommand(stage: ServiceStage, command: () -> Unit) {
+        if (mutable.value.commandPending) return
+        mutable.value = mutable.value.copy(commandPending = true, issue = null)
+        handler.postDelayed(commandTimeout, 10_000)
+        ServiceDiagnostics.event(context, stage, "应用已提交请求")
         try {
-            SagerNet.startService()
-        } catch (_: IllegalStateException) {
-            showIssue("系统暂时无法启动网络服务。请在应用内重试。")
-        } catch (_: SecurityException) {
-            showIssue("系统没有授予网络服务所需权限。")
+            command()
+        } catch (error: RuntimeException) {
+            completeCommand()
+            reportFailure(stage, error)
         }
     }
 
-    fun stop() = SagerNet.stopService()
+    private fun completeCommand() {
+        handler.removeCallbacks(commandTimeout)
+        if (mutable.value.commandPending) mutable.value = mutable.value.copy(commandPending = false)
+    }
+
+    internal fun reportFailure(stage: ServiceStage, error: Throwable) {
+        showIssue(ServiceDiagnostics.failure(context, stage, error))
+    }
 
     suspend fun testConnection(): Int = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val boundService = checkNotNull(connection.service)
@@ -97,7 +124,6 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
 
     fun showIssue(message: String) {
         mutable.value = mutable.value.copy(issue = message)
-        record(mutable.value)
     }
 
     fun clearIssue() {
@@ -105,41 +131,51 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
     }
 
     override fun stateChanged(state: BaseService.State, profileName: String?, msg: String?) {
+        completeCommand()
+        publishState(state, profileName, msg)
+    }
+
+    private fun publishState(state: BaseService.State, profileName: String?, message: String?) {
         val previous = mutable.value
         val issue = when {
-            msg != null -> "连接失败。请检查当前配置和网络后重试。"
-            state.connected -> null
+            message != null -> message.take(240)
+            state == BaseService.State.Connecting || state.connected -> null
             else -> previous.issue
         }
-        if (state.connected) {
-            mutable.value = previous.copy(
-                state = state, profile = profileName, connectedAt = connectedAt(), issue = issue,
-            )
+        mutable.value = if (state.connected) {
+            previous.copy(state = state, profile = profileName, connectedAt = connectedAt(), issue = issue)
         } else {
-            mutable.value = ConnectionStatus(state, issue = issue)
+            ConnectionStatus(state, issue = issue, commandPending = previous.commandPending)
         }
-        if (previous.state != state || previous.issue != issue) record(mutable.value)
     }
 
     override fun missingPlugin(profileName: String, pluginName: String) {
-        showIssue("当前配置需要额外的协议插件。请检查配置要求。")
+        showIssue("当前配置需要额外的协议插件。请查看运行日志。")
     }
 
     override fun onServiceConnected(service: ISagerNetService) {
         try {
             val state = BaseService.State.entries.getOrNull(service.state) ?: BaseService.State.Idle
+            val failure = service.lastFailure
+            if (state != BaseService.State.Stopped) completeCommand()
             DataStore.serviceState = state
-            stateChanged(state, if (state.connected) service.profileName else null, null)
-        } catch (_: RemoteException) {
+            publishState(state, if (state.connected) service.profileName else null, failure.takeIf {
+                state == BaseService.State.Stopped && !mutable.value.commandPending
+            })
+        } catch (error: RemoteException) {
+            reportFailure(ServiceStage.Binder, error)
             onServiceDisconnected()
         }
     }
 
     override fun onServiceDisconnected() {
         val previous = mutable.value
-        val issue = previous.issue ?: if (previous.state.canStop) "网络服务意外断开。请重试连接。" else null
+        completeCommand()
+        val interrupted = previous.state.canStop || previous.commandPending
+        if (interrupted) ServiceDiagnostics.event(context, ServiceStage.Binder, "启动或连接期间，服务进程断开")
+        val issue = previous.issue ?: if (interrupted) "网络服务进程意外断开。请查看运行日志。"
+            else null
         mutable.value = ConnectionStatus(issue = issue)
-        if (previous.state.canStop) record(mutable.value)
     }
 
     override fun cbSpeedUpdate(stats: SpeedDisplayData) {

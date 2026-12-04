@@ -28,6 +28,8 @@ import io.nekohasekai.sagernet.utils.*
 import kotlinx.coroutines.DEBUG_PROPERTY_NAME
 import kotlinx.coroutines.DEBUG_PROPERTY_VALUE_ON
 import libcore.Libcore
+import io.nekohasekai.sagernet.bg.ServiceDiagnostics
+import io.nekohasekai.sagernet.bg.ServiceStage
 import moe.matsuri.nb4a.NativeInterface
 import moe.matsuri.nb4a.net.LocalResolverImpl
 import moe.matsuri.nb4a.utils.JavaUtil
@@ -51,21 +53,30 @@ class SagerNet : Application(),
     private val isMainProcess = process == BuildConfig.APPLICATION_ID
     val isBgProcess = process.endsWith(":bg")
 
+    internal var coreInitFailure: Throwable? = null
+        private set
+
     override fun onCreate() {
         super.onCreate()
 
         if (isMainProcess || isBgProcess) {
-            externalAssets.mkdirs()
-            Seq.setContext(this)
-            Libcore.initCore(
-                process,
-                cacheDir.absolutePath + "/",
-                filesDir.absolutePath + "/",
-                externalAssets.absolutePath + "/",
-                DataStore.logBufSize,
-                DataStore.logLevel > 0,
-                nativeInterface, nativeInterface, LocalResolverImpl
-            )
+            try {
+                externalAssets.mkdirs()
+                Seq.setContext(this)
+                Libcore.initCore(
+                    process,
+                    cacheDir.absolutePath + "/",
+                    filesDir.absolutePath + "/",
+                    externalAssets.absolutePath + "/",
+                    DataStore.logBufSize,
+                    DataStore.logLevel > 0,
+                    nativeInterface, nativeInterface, LocalResolverImpl
+                )
+            } catch (error: LinkageError) {
+                recordCoreInitFailure(error)
+            } catch (error: Exception) {
+                recordCoreInitFailure(error)
+            }
 
             // fix multi process issue in Android 9+
             JavaUtil.handleWebviewDir(this)
@@ -101,6 +112,11 @@ class SagerNet : Application(),
         }
     }
 
+    private fun recordCoreInitFailure(error: Throwable) {
+        coreInitFailure = error
+        ServiceDiagnostics.failure(this, ServiceStage.NativeInit, error)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateNotificationChannels()
@@ -115,7 +131,7 @@ class SagerNet : Application(),
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
 
-        Libcore.forceGc()
+        if ((isMainProcess || isBgProcess) && coreInitFailure == null) Libcore.forceGc()
     }
 
     @SuppressLint("InlinedApi")
@@ -198,7 +214,7 @@ class SagerNet : Application(),
         fun stopService() =
             application.sendBroadcast(Intent(Action.CLOSE).setPackage(application.packageName))
 
-        var underlyingNetwork: Network? = null
+        @Volatile var underlyingNetwork: Network? = null
 
         var appVersionNameForDisplay = {
             var n = BuildConfig.VERSION_NAME
