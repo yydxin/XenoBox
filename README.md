@@ -26,6 +26,7 @@ IP 检测由用户主动触发。ipify 返回公网 IPv4 和 IPv6，IPWhois 读�
 - [0.2.0 测试报告](docs/TEST_REPORT.md)
 - [0.2.0 Android 14 模拟器截图](docs/screenshots/README.md)
 - [已知问题](docs/KNOWN_ISSUES.md)
+- [配置页面专项修复报告](docs/CONFIG_PAGE_FIX.md)
 - [更新记录](CHANGELOG.md)
 
 ## 许可证与署名

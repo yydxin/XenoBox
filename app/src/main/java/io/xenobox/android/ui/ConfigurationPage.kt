@@ -44,6 +44,7 @@ import io.xenobox.android.ConfigExport
 import io.xenobox.android.ExportFormat
 import io.xenobox.android.XenoViewModel
 import io.xenobox.android.data.*
+import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -310,10 +311,24 @@ internal fun InlineMenu(entries: List<Pair<String, () -> Unit>>, enabled: Boolea
 
 @Composable
 private fun QuotaRow(quota: SubscriptionQuota) {
-    quota.progress?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth()) }
+    // The progress value is the *used* fraction (used / total). The slot keeps
+    // a fixed height so refreshed values never resize the card, and when the
+    // fraction cannot be computed from reliable data it says so instead of
+    // drawing a fabricated bar.
+    Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.CenterStart) {
+        val progress = quota.progress
+        if (progress != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth())
+                Supporting("已使用 ${formatUsedPercent(progress)} · 进度条为已使用比例")
+            }
+        } else {
+            Supporting("已使用比例：未提供")
+        }
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("剩余流量" to (quota.remaining?.let(::formatBytes) ?: "未提供"),
-            "下次重置" to formatDate(quota.resetsAt), "套餐到期" to formatDate(quota.expiresAt)
+        listOf("剩余流量" to (quota.remaining?.let(::formatSubscriptionBytes) ?: "未提供"),
+            "下次重置" to formatReset(quota), "套餐到期" to formatDate(quota.expiresAt)
         ).forEach { (title, value) ->
             Column(Modifier.weight(1f)) {
                 Supporting(title)
@@ -321,6 +336,24 @@ private fun QuotaRow(quota: SubscriptionQuota) {
             }
         }
     }
+}
+
+private fun formatUsedPercent(usedFraction: Float): String {
+    val percent = usedFraction.coerceIn(0f, 1f) * 100
+    return when {
+        percent <= 0f -> "0%"
+        percent < 0.1f -> "<0.1%"
+        else -> "${NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(percent)}%"
+    }
+}
+
+// An absolute reset date wins; a provider-reported relative day count is
+// shown as-is. The two are never converted into each other, and the expiry
+// date is never used to guess a reset.
+private fun formatReset(quota: SubscriptionQuota): String = when {
+    quota.resetsAt != null -> formatDate(quota.resetsAt)
+    quota.resetInDays != null -> "剩余 ${quota.resetInDays} 天"
+    else -> "未提供"
 }
 
 private fun formatDate(seconds: Long?): String = seconds?.let {

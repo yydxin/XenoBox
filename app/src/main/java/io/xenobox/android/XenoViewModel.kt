@@ -107,6 +107,7 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
         if (groupCollector?.isActive != true) {
             groupCollector = viewModelScope.launch {
                 perform("无法加载配置分组。") {
+                    io { configurations.ensureUngrouped() }
                     mutableGroup.value = io { configurations.initialGroup() }
                     mutableSelected.value = io { configurations.selectedProfile() }
                     configurations.observe().collectLatest { groups ->
@@ -149,10 +150,19 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun selectGroup(id: Long) = viewModelScope.launch {
-        perform("无法切换分组。") {
-            io { configurations.selectGroup(id) }
-            mutableGroup.value = id
+    private var selectGroupJob: Job? = null
+
+    fun selectGroup(id: Long) {
+        // Switch the visible group immediately from the already-observed
+        // group list, so the page never shows the previous group's data for
+        // the new selection; persistence to DataStore follows asynchronously.
+        // Cancelling the previous job keeps rapid taps from completing out of
+        // order and snapping the selection back to an earlier group.
+        if (mutableGroups.value.isNotEmpty() && mutableGroups.value.none { it.id == id }) return
+        mutableGroup.value = id
+        selectGroupJob?.cancel()
+        selectGroupJob = viewModelScope.launch {
+            perform("无法切换分组。") { io { configurations.selectGroup(id) } }
         }
     }
 
@@ -239,16 +249,31 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
     fun saveImport() {
         val item = mutableImport.value ?: return
         configurationTask("保存配置") {
-            val target = when (item) {
-                is ConfigImport.Profiles -> configurations.addProfiles(item.beans)
-                is ConfigImport.Subscription -> configurations.importSubscription(item.group)
+            try {
+                val target = when (item) {
+                    is ConfigImport.Profiles -> configurations.addProfiles(item.beans)
+                    is ConfigImport.Subscription -> configurations.importSubscription(item.group)
+                }
+                configurations.selectGroup(target)
+                mutableGroup.value = target
+                mutableSelected.value = configurations.selectedProfile()
+                mutableImport.value = null
+                notify("导入完成。")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                // The write is transactional, so a failure leaves existing
+                // data untouched; report the actual reason (with any link
+                // redacted) instead of a generic failure.
+                mutableImport.value = null
+                notify("导入失败：${safeErrorReason(error)}")
             }
-            configurations.selectGroup(target)
-            mutableGroup.value = target
-            mutableSelected.value = configurations.selectedProfile()
-            mutableImport.value = null
-            notify("导入完成。")
         }
+    }
+
+    private fun safeErrorReason(error: Exception): String {
+        val message = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+        return message.replace(Regex("https?://\\S+"), "[链接]").take(120)
     }
 
     fun dismissImport() { mutableImport.value = null }

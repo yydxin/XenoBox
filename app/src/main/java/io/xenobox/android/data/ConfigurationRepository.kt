@@ -2,6 +2,7 @@ package io.xenobox.android.data
 
 import android.net.Uri
 import android.os.SystemClock
+import androidx.room.withTransaction
 import io.nekohasekai.sagernet.GroupOrder
 import io.nekohasekai.sagernet.GroupType
 import io.nekohasekai.sagernet.SagerNet
@@ -72,7 +73,13 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
     fun observe() = combine(groups.observeAll(), profiles.observeAll(), preferences.aliases) { allGroups, allProfiles, aliases ->
         val profilesByGroup = allProfiles.groupBy { it.groupId }
         val activeProfile = DataStore.selectedProxy
-        allGroups.map { group ->
+        // The ungrouped group is the fixed first tab, regardless of the
+        // userOrder values stored by older versions or restored backups.
+        // Remaining groups keep their stored order with id as a stable tiebreak.
+        val orderedGroups = allGroups.sortedWith(
+            compareBy<ProxyGroup> { !it.ungrouped }.thenBy { it.userOrder }.thenBy { it.id }
+        )
+        orderedGroups.map { group ->
             val nodes = profilesByGroup[group.id].orEmpty().mapNotNull { entity ->
                 runCatching {
                     ConfigurationNode(entity.id, group.id, aliases[entity.id] ?: entity.displayName(),
@@ -97,6 +104,31 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
                 group.isSelector, group.frontProxy, group.landingProxy, information.mapTo(HashSet()) { it.first })
         }
     }.flowOn(Dispatchers.IO)
+
+    /**
+     * Guarantees exactly one ungrouped group exists. If legacy data or a
+     * restored backup contains duplicates, profiles of the extra groups are
+     * moved into the oldest ungrouped group (never deleted) and the empty
+     * duplicate group rows are removed, all in one transaction.
+     */
+    fun ensureUngrouped() {
+        database.runInTransaction {
+            val all = groups.allGroups()
+            val ungrouped = all.filter { it.ungrouped }.sortedBy { it.id }
+            if (ungrouped.isEmpty()) {
+                groups.createGroup(ProxyGroup(ungrouped = true))
+                return@runInTransaction
+            }
+            val primary = ungrouped.first()
+            for (extra in ungrouped.drop(1)) {
+                for (profile in profiles.getByGroup(extra.id)) {
+                    profile.groupId = primary.id
+                    profiles.updateProxy(profile)
+                }
+                groups.deleteGroup(extra)
+            }
+        }
+    }
 
     fun initialGroup() = DataStore.currentGroup().id
     fun selectedProfile() = DataStore.selectedProxy
@@ -139,11 +171,16 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
     }
 
     suspend fun addProfiles(beans: List<AbstractBean>): Long {
+        require(beans.isNotEmpty())
         val target = DataStore.selectedGroupForImport()
-        for (bean in beans) {
-            val profile = ProfileManager.createProfile(target, bean)
-            if (DataStore.selectedProxy == 0L) selectProfile(profile.id)
+        // All profiles are written in a single transaction: if any bean fails
+        // to save, nothing is imported and existing data is left untouched.
+        // The UI observes the database, so it only refreshes after this
+        // transaction has actually committed.
+        val created = database.withTransaction {
+            beans.map { bean -> ProfileManager.createProfile(target, bean) }
         }
+        if (DataStore.selectedProxy == 0L) created.firstOrNull()?.let { selectProfile(it.id) }
         return target
     }
 
@@ -183,7 +220,16 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
         return group.id
     }
 
-    suspend fun importSubscription(group: ProxyGroup): Long = GroupManager.createGroup(group).id
+    suspend fun importSubscription(group: ProxyGroup): Long {
+        // Re-importing a subscription link that already exists selects the
+        // existing subscription group instead of creating a duplicate; its
+        // update flow stays on that group.
+        val link = group.subscription?.link
+        if (!link.isNullOrBlank()) {
+            groups.allGroups().firstOrNull { it.subscription?.link == link }?.let { return it.id }
+        }
+        return GroupManager.createGroup(group).id
+    }
 
     suspend fun renameGroup(id: Long, name: String) {
         require(name.isNotBlank())

@@ -49,7 +49,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         if (currentSelected > 0L) return currentSelected
         val groups = SagerDatabase.groupDao.allGroups()
         if (groups.isNotEmpty()) {
-            val groupId = groups[0].id
+            val groupId = (groups.firstOrNull { it.ungrouped } ?: groups[0]).id
             selectedGroup = groupId
             return groupId
         }
@@ -71,17 +71,24 @@ object DataStore : OnPreferenceDataStoreChangeListener {
                 id = SagerDatabase.groupDao.createGroup(this)
             }
         } else {
-            group = groups[0]
+            group = groups.firstOrNull { it.ungrouped } ?: groups[0]
         }
         selectedGroup = group.id
         return group
     }
 
+    /**
+     * Standalone (non-subscription) imports always land in the fixed local
+     * "ungrouped" group, identified by its stable [ProxyGroup.ungrouped] flag
+     * rather than by display name or list position. Previously this returned
+     * whichever BASIC group happened to be current or first, so imports could
+     * land in a named local group, and it crashed when no BASIC group existed.
+     */
     fun selectedGroupForImport(): Long {
-        val current = currentGroup()
-        if (current.type == GroupType.BASIC) return current.id
         val groups = SagerDatabase.groupDao.allGroups()
-        return groups.find { it.type == GroupType.BASIC }!!.id
+        groups.firstOrNull { it.ungrouped }?.let { return it.id }
+        groups.firstOrNull { it.type == GroupType.BASIC }?.let { return it.id }
+        return SagerDatabase.groupDao.createGroup(ProxyGroup(ungrouped = true))
     }
 
     var appTLSVersion by configurationStore.string(Key.APP_TLS_VERSION)
