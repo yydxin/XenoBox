@@ -7,6 +7,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.PersistableBundle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -43,6 +49,7 @@ import io.nekohasekai.sagernet.SagerNet
 import io.xenobox.android.ConfigExport
 import io.xenobox.android.ExportFormat
 import io.xenobox.android.XenoViewModel
+import io.xenobox.android.blocksSubscriptionDeletion
 import io.xenobox.android.data.*
 import io.xenobox.android.ui.form.FormSchemas
 import io.xenobox.android.ui.form.SchemaFormDialog
@@ -67,6 +74,7 @@ internal fun ConfigurationPage(
     val imported by model.pendingImport.collectAsStateWithLifecycle()
     val exported by model.export.collectAsStateWithLifecycle()
     val removal by model.pendingRemoval.collectAsStateWithLifecycle()
+    val subscriptionDeletion by model.pendingSubscriptionDeletion.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var top by topMenu
     var groupMenu by rememberSaveable(groupId) { mutableStateOf<ConfigMenu?>(null) }
@@ -141,7 +149,8 @@ internal fun ConfigurationPage(
                 items(groups, key = { it.id }) { item ->
                     val colors = MaterialTheme.colorScheme
                     val active = item.id == current?.id
-                    Surface(onClick = { model.selectGroup(item.id) }, shape = ContinuousCorners(18.dp),
+                    Surface(onClick = { model.selectGroup(item.id) }, modifier = Modifier.animateItem(),
+                        shape = ContinuousCorners(18.dp),
                         color = if (active) colors.primary else colors.surface,
                         contentColor = if (active) colors.onPrimary else colors.onSurface) {
                         Box(Modifier.widthIn(max = 150.dp).heightIn(min = 48.dp).padding(horizontal = 14.dp),
@@ -169,7 +178,7 @@ internal fun ConfigurationPage(
         }
         if (current != null) {
             item(key = "subscription-${current.id}") {
-                Panel(opacity) {
+                Panel(opacity, Modifier.animateItem()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (current.quota == null) "≡" else "☁", color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(8.dp))
@@ -192,6 +201,10 @@ internal fun ConfigurationPage(
                             add("清空" to {
                                 groupMenu = null
                                 model.prepareRemoval(current.id, Removal.Clear)
+                            })
+                            if (current.quota != null && !current.defaultGroup) add("删除订阅" to {
+                                groupMenu = null
+                                model.prepareSubscriptionDeletion(current.id)
                             })
                         }, buttonEnabled)
                         ConfigMenu.Share, ConfigMenu.Export -> {
@@ -263,6 +276,8 @@ internal fun ConfigurationPage(
             Removal.Failed -> "清理不可用配置"
         }, "将移除该分组中 ${plan.count} 项配置。", model::dismissRemoval, model::applyRemoval,
     ) }
+    SubscriptionDeletionDialog(subscriptionDeletion, busy != null, status.blocksSubscriptionDeletion,
+        model::dismissSubscriptionDeletion, model::applySubscriptionDeletion)
     imported?.let { parsed -> Confirm("确认导入",
         when (parsed) {
             is ConfigImport.Profiles -> "导入 ${parsed.beans.size} 个配置？"
@@ -295,6 +310,54 @@ internal fun ConfigurationPage(
         } else {
             ManualDialog(protocol, groups.flatMap { it.nodes }, { manual = null }) { fields, chain ->
                 model.saveManual(protocol, fields, chain)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SubscriptionDeletionDialog(
+    plan: SubscriptionDeletion?,
+    busy: Boolean,
+    connected: Boolean,
+    dismiss: () -> Unit,
+    accept: () -> Unit,
+) {
+    val visibility = remember { MutableTransitionState(false) }
+    var lastPlan by remember { mutableStateOf<SubscriptionDeletion?>(null) }
+    SideEffect {
+        if (plan != null) lastPlan = plan
+        visibility.targetState = plan != null
+    }
+    val shown = plan ?: lastPlan ?: return
+    if (plan == null && visibility.isIdle && !visibility.currentState) return
+    val motion = MaterialTheme.motionScheme
+    BasicAlertDialog(onDismissRequest = { if (!busy) dismiss() }) {
+        AnimatedVisibility(
+            visibleState = visibility,
+            enter = fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = .96f),
+            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = .96f),
+        ) {
+            Surface(shape = ContinuousCorners(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("删除订阅", style = MaterialTheme.typography.headlineSmall)
+                    Text("将删除「${shown.name}」及其全部配置记录（共 ${shown.profileCount} 项）。")
+                    if (shown.linkedGroups > 0) Supporting("将移除 ${shown.linkedGroups} 个分组中的前置或落地代理引用。")
+                    if (shown.linkedChains > 0) Supporting("将从 ${shown.linkedChains} 个代理链中移除相关节点。若代理链为空，请重新编辑。")
+                    if (shown.linkedRules > 0) Supporting("将停用 ${shown.linkedRules} 条引用相关配置的路由规则。")
+                    if (connected) Supporting("请断开当前连接后再删除订阅。")
+                    Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = dismiss, enabled = plan != null && !busy,
+                            shape = ContinuousCorners(18.dp)) { Text("取消") }
+                        TextButton(onClick = accept, enabled = plan != null && !busy && !connected,
+                            shape = ContinuousCorners(18.dp),
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                            Text("删除订阅")
+                        }
+                    }
+                }
             }
         }
     }

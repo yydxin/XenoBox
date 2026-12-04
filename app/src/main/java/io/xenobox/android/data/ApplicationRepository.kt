@@ -1,47 +1,42 @@
 package io.xenobox.android.data
 
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.graphics.drawable.Drawable
+import android.content.pm.PackageManager
 import android.os.Build
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.preference.PublicDatabase
-
-enum class AppCategory(val title: String) {
-    Unknown("未分类"), Game("游戏"), Audio("音频"), Video("视频"), Image("图像"),
-    Social("社交"), News("新闻"), Maps("地图"), Productivity("效率"), Other("其他")
-}
-
-data class ManagedApp(
-    val packageName: String,
-    val name: String,
-    val icon: Drawable,
-    val category: AppCategory,
-    val customCategory: Boolean,
-)
+import java.util.UUID
 
 data class AppRouting(val enabled: Boolean, val exclude: Boolean, val packages: Set<String>)
+
+internal class InvalidAppCategoryTitle : IllegalArgumentException()
 
 class ApplicationRepository(private val context: Context) {
     private val prefs = context.getSharedPreferences("xenobox_app_categories", Context.MODE_PRIVATE)
 
-    fun list(): List<ManagedApp> {
+    @Suppress("DEPRECATION")
+    internal fun list(classification: AppClassification): List<ManagedApp> {
         val manager = context.packageManager
-        return manager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .distinctBy { it.activityInfo.packageName }
-            .filter { it.activityInfo.packageName != context.packageName }
-            .map {
-                val application = it.activityInfo.applicationInfo
-                val name = application.packageName
-                val custom = AppCategory.entries.find { category -> category.name == prefs.getString(name, null) }
-                ManagedApp(name, it.loadLabel(manager).toString(), it.loadIcon(manager), custom ?: category(application), custom != null)
-            }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        val installed = if (Build.VERSION.SDK_INT >= 33) {
+            manager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
+        } else manager.getInstalledApplications(0)
+        val systemFlags = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+
+        return installed.filter { it.packageName != context.packageName }.map { app ->
+            ManagedApp(
+                packageName = app.packageName,
+                name = app.loadLabel(manager).toString(),
+                icon = app.loadIcon(manager),
+                category = classification.categoryFor(app.packageName),
+                suggestedCategory = suggestedAppCategory(app.packageName, systemCategory(app)),
+                isSystem = app.flags and systemFlags != 0,
+            )
+        }
     }
 
-    private fun category(info: ApplicationInfo): AppCategory {
-        if (Build.VERSION.SDK_INT < 26) return AppCategory.Unknown
+    private fun systemCategory(info: ApplicationInfo): AppCategory? {
+        if (Build.VERSION.SDK_INT < 26) return null
         return when (info.category) {
             ApplicationInfo.CATEGORY_GAME -> AppCategory.Game
             ApplicationInfo.CATEGORY_AUDIO -> AppCategory.Audio
@@ -51,15 +46,38 @@ class ApplicationRepository(private val context: Context) {
             ApplicationInfo.CATEGORY_NEWS -> AppCategory.News
             ApplicationInfo.CATEGORY_MAPS -> AppCategory.Maps
             ApplicationInfo.CATEGORY_PRODUCTIVITY -> AppCategory.Productivity
-            else -> AppCategory.Unknown
+            else -> null
         }
     }
 
-    fun categorize(name: String, category: AppCategory?) {
-        prefs.edit().putString(name, category?.name).apply()
+    internal fun classification() = synchronized(categoryLock) { AppClassification(prefs.all) }
+
+    fun categorize(packageNames: Set<String>, category: AppCategory?) = synchronized(categoryLock) {
+        if (packageNames.isEmpty()) return@synchronized
+        require(category == null || classification().contains(category.id))
+        persistCategories(packageNames.associateWith { category?.id })
     }
 
-    fun countClassified(): Int = prefs.all.size
+    fun createCategory(input: String) = synchronized(categoryLock) {
+        val title = classification().newCategoryTitle(input) ?: throw InvalidAppCategoryTitle()
+        val id = AppClassification.CUSTOM_PREFIX + UUID.randomUUID()
+        persistCategories(mapOf(id to title))
+    }
+
+    private fun persistCategories(changes: Map<String, String?>) {
+        val previous = prefs.all
+        val edit = prefs.edit()
+        changes.forEach { (key, value) -> edit.putString(key, value) }
+        if (edit.commit()) return
+
+        // SharedPreferences applies edits to memory even if the write to disk fails.
+        val restore = prefs.edit()
+        changes.keys.forEach { key -> restore.putString(key, previous[key] as? String) }
+        restore.apply()
+        error("Unable to write app categories")
+    }
+
+    fun countClassified(): Int = classification().countClassified()
 
     fun getRouting() = AppRouting(
         DataStore.proxyApps,
@@ -73,5 +91,9 @@ class ApplicationRepository(private val context: Context) {
             DataStore.bypass = state.exclude
             DataStore.proxyApps = state.enabled
         }
+    }
+
+    private companion object {
+        val categoryLock = Any()
     }
 }

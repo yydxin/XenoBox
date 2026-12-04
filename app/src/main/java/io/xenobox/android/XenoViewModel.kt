@@ -6,12 +6,15 @@ import com.king.zxing.util.CodeUtils
 import android.net.Uri
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
+import io.nekohasekai.sagernet.database.DataStore
 import io.xenobox.android.data.ConfigImport
 import io.xenobox.android.data.ConfigurationGroup
 import io.xenobox.android.data.ConnectionErrorClassifier
 import io.xenobox.android.data.ConfigurationRepository
+import io.xenobox.android.data.ConnectionStatus
 import io.xenobox.android.data.GroupEdit
 import io.xenobox.android.data.Removal
+import io.xenobox.android.data.SubscriptionDeletion
 import io.xenobox.android.data.V2Preferences
 import io.xenobox.android.data.BlurTarget
 import kotlinx.coroutines.flow.collectLatest
@@ -24,6 +27,7 @@ import io.xenobox.android.data.AppRouting
 import io.xenobox.android.data.ApplicationRepository
 import io.xenobox.android.data.AppearanceRepository
 import io.xenobox.android.data.DeviceNetwork
+import io.xenobox.android.data.InvalidAppCategoryTitle
 import io.xenobox.android.data.IpReport
 import io.xenobox.android.data.IpRepository
 import io.xenobox.android.data.ManagedApp
@@ -62,6 +66,8 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
     val export = mutableExport.asStateFlow()
     private val mutableRemoval = MutableStateFlow<ConfigRemoval?>(null)
     val pendingRemoval = mutableRemoval.asStateFlow()
+    private val mutableSubscriptionDeletion = MutableStateFlow<SubscriptionDeletion?>(null)
+    val pendingSubscriptionDeletion = mutableSubscriptionDeletion.asStateFlow()
     private val mutableLatency = MutableStateFlow<Latency>(Latency.NotTested)
     val latency = mutableLatency.asStateFlow()
     private val mutableOpenConfigs = MutableStateFlow(false)
@@ -88,6 +94,8 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
     val device = mutableDevice.asStateFlow()
     private val mutableApplications = MutableStateFlow<List<ManagedApp>?>(null)
     val applications = mutableApplications.asStateFlow()
+    private val mutableAppCategories = MutableStateFlow(AppCategory.builtIn)
+    val appCategories = mutableAppCategories.asStateFlow()
     private val mutableRouting = MutableStateFlow(AppRouting(false, false, emptySet()))
     val routing = mutableRouting.asStateFlow()
     private val mutableReport = MutableStateFlow<IpReport?>(null)
@@ -100,6 +108,7 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
     val wallpaperBusy = mutableWallpaperBusy.asStateFlow()
 
     private val routingMutex = Mutex()
+    private val applicationsMutex = Mutex()
     private var lookup: Job? = null
     private var poll: Job? = null
 
@@ -324,6 +333,34 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
         configurations.deleteGroup(id)
     }
 
+    fun prepareSubscriptionDeletion(id: Long) = configurationTask("核对订阅配置") {
+        mutableSubscriptionDeletion.value = configurations.previewSubscriptionDeletion(id)
+    }
+
+    fun dismissSubscriptionDeletion() { mutableSubscriptionDeletion.value = null }
+
+    fun applySubscriptionDeletion() {
+        val confirmation = mutableSubscriptionDeletion.value ?: return
+        configurationTask("删除订阅") {
+            if (network.status.value.blocksSubscriptionDeletion || DataStore.serviceState.isConnectionActive) {
+                notify("请断开当前连接后再删除订阅。")
+                return@configurationTask
+            }
+            val selectedBefore = mutableSelected.value
+            val refreshed = configurations.deleteSubscription(confirmation)
+            mutableSubscriptionDeletion.value = refreshed
+            if (refreshed != null) {
+                notify("订阅内容已更新，请重新确认删除。")
+                return@configurationTask
+            }
+            if (mutableGroup.value == confirmation.id) mutableGroup.value = configurations.initialGroup()
+            val selectedAfter = configurations.selectedProfile()
+            mutableSelected.value = selectedAfter
+            if (selectedAfter != selectedBefore) mutableLatency.value = Latency.NotTested
+            notify("已删除订阅及 ${confirmation.profileCount} 项配置。")
+        }
+    }
+
     fun refreshSubscription(id: Long, allowDirect: Boolean) = configurationTask("更新订阅") {
         notify(if (configurations.updateSubscription(id, allowDirect)) "订阅已更新。" else "订阅未更新。")
     }
@@ -391,15 +428,52 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
     fun setManualColor(color: Int?) = viewModelScope.launch { v2Preferences.setManualColor(color) }
 
     fun loadApplications() = viewModelScope.launch {
-        perform("无法读取应用信息。") {
+        perform("无法读取应用路由设置。") {
             routingMutex.withLock { mutableRouting.value = io { apps.getRouting() } }
-            mutableApplications.value = io { apps.list() }
+        }
+        perform("无法读取应用信息。") {
+            applicationsMutex.withLock {
+                val (classification, entries) = io {
+                    val classification = apps.classification()
+                    classification to apps.list(classification)
+                }
+                mutableAppCategories.value = classification.categories
+                mutableApplications.value = entries
+            }
         }
     }
 
-    fun categorize(packageName: String, category: AppCategory?) {
-        apps.categorize(packageName, category)
-        loadApplications()
+    fun categorize(packageName: String, category: AppCategory?) = categorize(setOf(packageName), category)
+
+    fun categorize(packageNames: Set<String>, category: AppCategory?) = saveAppClassification {
+        apps.categorize(packageNames, category)
+    }
+
+    fun createAppCategory(title: String) = saveAppClassification {
+        apps.createCategory(title)
+    }
+
+    private fun saveAppClassification(save: () -> Unit) = viewModelScope.launch {
+        perform("无法保存应用分类。") {
+            applicationsMutex.withLock {
+                val classification = try {
+                    io {
+                        save()
+                        apps.classification()
+                    }
+                } catch (_: InvalidAppCategoryTitle) {
+                    notify("请输入 1–32 个字符且未使用的分类名称。")
+                    return@withLock
+                }
+                mutableAppCategories.value = classification.categories
+                mutableApplications.update { entries ->
+                    entries?.map { app ->
+                        val category = classification.categoryFor(app.packageName)
+                        if (category == app.category) app else app.copy(category = category)
+                    }
+                }
+            }
+        }
     }
 
     fun changeRouting(change: (AppRouting) -> AppRouting) {
@@ -501,6 +575,12 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
 enum class ExportFormat { Clipboard, QR, File }
 data class ConfigExport(val format: ExportFormat, val contents: String)
 data class ConfigRemoval(val id: Long, val mode: Removal, val count: Int)
+
+internal val ConnectionStatus.blocksSubscriptionDeletion: Boolean
+    get() = commandPending || state.isConnectionActive
+
+private val BaseService.State.isConnectionActive: Boolean
+    get() = started || this == BaseService.State.Stopping
 
 sealed interface Latency {
     data object NotTested : Latency

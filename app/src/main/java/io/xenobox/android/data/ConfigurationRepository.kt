@@ -12,6 +12,7 @@ import io.nekohasekai.sagernet.database.GroupManager
 import io.nekohasekai.sagernet.database.ProfileManager
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.ProxyGroup
+import io.nekohasekai.sagernet.database.RuleEntity
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.database.SubscriptionBean
 import io.nekohasekai.sagernet.fmt.AbstractBean
@@ -20,12 +21,16 @@ import io.nekohasekai.sagernet.fmt.KryoConverters
 import io.nekohasekai.sagernet.fmt.toUniversalLink
 import io.nekohasekai.sagernet.group.GroupUpdater
 import io.nekohasekai.sagernet.group.RawUpdater
+import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.SubscriptionFoundException
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.Callable
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -33,6 +38,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import moe.matsuri.nb4a.Protocols
 import moe.matsuri.nb4a.utils.Util
 
@@ -65,7 +71,21 @@ sealed interface ConfigImport {
 
 enum class Removal { Clear, Duplicate, Failed }
 
+data class SubscriptionDeletion(
+    val id: Long,
+    val name: String,
+    val profileCount: Int,
+    val linkedGroups: Int,
+    val linkedChains: Int,
+    val linkedRules: Int,
+)
+
 class ConfigurationRepository(private val preferences: V2Preferences) {
+    private companion object {
+        // Selection preferences live separately from the Room profile database.
+        val selectionLock = Any()
+    }
+
     private val groups get() = SagerDatabase.groupDao
     private val profiles get() = SagerDatabase.proxyDao
     private val database get() = SagerDatabase.instance
@@ -130,10 +150,25 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
         }
     }
 
-    fun initialGroup() = DataStore.currentGroup().id
-    fun selectedProfile() = DataStore.selectedProxy
-    fun selectGroup(id: Long) { requireNotNull(groups.getById(id)); DataStore.selectedGroup = id }
-    fun selectProfile(id: Long) { requireNotNull(profiles.getById(id)); DataStore.selectedProxy = id }
+    fun initialGroup() = synchronized(selectionLock) { DataStore.currentGroup().id }
+
+    fun selectedProfile() = synchronized(selectionLock) {
+        val id = DataStore.selectedProxy
+        if (id != 0L && !profiles.exists(id)) {
+            DataStore.selectedProxy = 0L
+            0L
+        } else id
+    }
+
+    fun selectGroup(id: Long) = synchronized(selectionLock) {
+        requireNotNull(groups.getById(id))
+        DataStore.selectedGroup = id
+    }
+
+    fun selectProfile(id: Long) = synchronized(selectionLock) {
+        requireNotNull(profiles.getById(id))
+        DataStore.selectedProxy = id
+    }
 
     suspend fun parse(text: String, filename: String = ""): ConfigImport {
         require(text.isNotBlank() && text.length <= 512_000)
@@ -293,10 +328,81 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
         .joinToString("\n") { it.toStdLink(compact = true) }
 
     suspend fun deleteGroup(id: Long) {
-        require(requireNotNull(groups.getById(id)).ungrouped.not())
-        erase(id, Removal.Clear)
-        GroupManager.deleteGroup(id)
-        if (DataStore.selectedGroup == id) DataStore.selectedGroup = 0L
+        removeGroup(id)
+    }
+
+    fun previewSubscriptionDeletion(id: Long): SubscriptionDeletion = database.runInTransaction(Callable {
+        deletionImpact(id, subscriptionOnly = true).preview
+    })
+
+    /** Returns a fresh confirmation when a subscription changed while its dialog was open. */
+    suspend fun deleteSubscription(confirmation: SubscriptionDeletion): SubscriptionDeletion? =
+        removeGroup(confirmation.id, confirmation)
+
+    private suspend fun removeGroup(id: Long, confirmation: SubscriptionDeletion? = null): SubscriptionDeletion? {
+        val deleted = synchronized(selectionLock) {
+            val impact = database.runInTransaction(Callable {
+                val snapshot = deletionImpact(id, subscriptionOnly = confirmation != null)
+                if (confirmation == null || snapshot.preview == confirmation) {
+                    snapshot.linkedGroups.forEach { linked ->
+                        if (linked.frontProxy in snapshot.profileIds) linked.frontProxy = -1L
+                        if (linked.landingProxy in snapshot.profileIds) linked.landingProxy = -1L
+                        groups.updateGroup(linked)
+                    }
+                    snapshot.linkedChains.forEach { linked ->
+                        val bean = requireNotNull(linked.chainBean)
+                        bean.proxies = bean.proxies.orEmpty().filterNot(snapshot.profileIds::contains)
+                        linked.ping = 0
+                        linked.status = 0
+                        linked.error = null
+                        profiles.updateProxy(linked)
+                    }
+                    SagerDatabase.rulesDao.updateRules(snapshot.linkedRules.map {
+                        it.copy(enabled = false, outbound = 0L)
+                    })
+                    profiles.deleteByGroup(id)
+                    check(groups.deleteById(id) == 1)
+                }
+                snapshot
+            })
+            if (confirmation != null && impact.preview != confirmation) return impact.preview
+            if (DataStore.selectedProxy in impact.profileIds) DataStore.selectedProxy = 0L
+            if (DataStore.currentProfile in impact.profileIds) DataStore.currentProfile = 0L
+            if (DataStore.selectedGroup == id) DataStore.currentGroup()
+            impact
+        }
+        withContext(NonCancellable) {
+            try {
+                preferences.removeAliases(deleted.profileIds)
+            } catch (error: IOException) {
+                Logs.w("Could not clear aliases for deleted group (${error.javaClass.simpleName})")
+            }
+            try {
+                GroupManager.postRemoval(id)
+            } catch (error: Exception) {
+                Logs.w("Could not notify listeners or reschedule subscriptions (${error.javaClass.simpleName})")
+            }
+        }
+        return null
+    }
+
+    private fun deletionImpact(id: Long, subscriptionOnly: Boolean): GroupDeletionImpact {
+        val group = requireNotNull(groups.getById(id))
+        require(!group.ungrouped)
+        if (subscriptionOnly) require(group.type == GroupType.SUBSCRIPTION && group.subscription != null)
+        val profileIds = profiles.getIdsByGroup(id).toSet()
+        val linkedGroups = groups.allGroups().filter {
+            it.id != id && (it.frontProxy in profileIds || it.landingProxy in profileIds)
+        }
+        val linkedChains = profiles.getChainsOutside(id).filter {
+            it.chainBean?.proxies.orEmpty().any(profileIds::contains)
+        }
+        val linkedRules = SagerDatabase.rulesDao.allRules().filter { it.outbound in profileIds }
+        return GroupDeletionImpact(
+            SubscriptionDeletion(id, group.displayName(), profileIds.size, linkedGroups.size,
+                linkedChains.size, linkedRules.size),
+            profileIds, linkedGroups, linkedChains, linkedRules,
+        )
     }
 
     suspend fun deleteProfile(id: Long) {
@@ -380,6 +486,14 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
         return (SystemClock.elapsedRealtime() - start).toInt()
     }
 }
+
+private data class GroupDeletionImpact(
+    val preview: SubscriptionDeletion,
+    val profileIds: Set<Long>,
+    val linkedGroups: List<ProxyGroup>,
+    val linkedChains: List<ProxyEntity>,
+    val linkedRules: List<RuleEntity>,
+)
 
 data class SubscriptionEdit(
     val link: String = "",

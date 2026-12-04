@@ -491,6 +491,9 @@ data class ProxyEntity(
         @Query("SELECT * FROM proxy_entities WHERE groupId = :groupId ORDER BY userOrder")
         fun getByGroup(groupId: Long): List<ProxyEntity>
 
+        @Query("SELECT * FROM proxy_entities WHERE type = $TYPE_CHAIN AND groupId != :groupId")
+        fun getChainsOutside(groupId: Long): List<ProxyEntity>
+
         @Query("SELECT * FROM proxy_entities ORDER BY groupId, userOrder, id")
         fun observeAll(): kotlinx.coroutines.flow.Flow<List<ProxyEntity>>
 
@@ -515,6 +518,9 @@ data class ProxyEntity(
 
         @Query("SELECT * FROM proxy_entities WHERE id = :proxyId")
         fun getById(proxyId: Long): ProxyEntity?
+
+        @Query("SELECT EXISTS(SELECT 1 FROM proxy_entities WHERE id = :proxyId)")
+        fun exists(proxyId: Long): Boolean
 
         @Query("DELETE FROM proxy_entities WHERE id IN (:proxyId)")
         fun deleteById(proxyId: Long): Int

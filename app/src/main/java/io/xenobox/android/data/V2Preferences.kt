@@ -67,6 +67,13 @@ class V2Preferences(context: Context) {
         }
     }
 
+    suspend fun removeAliases(profileIds: Set<Long>) {
+        if (profileIds.isEmpty()) return
+        store.edit { prefs ->
+            profileIds.forEach { prefs.remove(stringPreferencesKey("profile_name_$it")) }
+        }
+    }
+
     suspend fun clearAliases() {
         store.edit { values ->
             values.asMap().keys.filter { it.name.startsWith("profile_name_") }.forEach { values.remove(it) }

@@ -53,6 +53,12 @@ object ConnectionErrorClassifier {
     )
 
     private val rules = listOf(
+        Rule(
+            ConnectionErrorCategory.Config,
+            listOf("proxy chain has no available nodes", "代理链没有可用节点"),
+            title = "代理链没有可用节点",
+            suggestion = "请编辑代理链或选择其他配置",
+        ),
         // 插件缺失：配置依赖的外部插件未安装，沿用配置类并给出专属文案。
         Rule(
             ConnectionErrorCategory.Config,

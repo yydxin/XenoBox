@@ -48,6 +48,9 @@ const val TAG_BLOCK = "block"
 
 const val LOCALHOST = "127.0.0.1"
 
+internal class EmptyProxyChainException :
+    IllegalStateException(SagerNet.application.getString(R.string.empty_proxy_chain))
+
 class ConfigBuildResult(
     var config: String,
     var externalIndex: List<IndexEntity>,
@@ -247,8 +250,9 @@ fun buildConfig(
         // returns outbound tag
         fun buildChain(
             chainId: Long, entity: ProxyEntity
-        ): String {
+        ): String? {
             val profileList = entity.resolveChain()
+            if (profileList.isEmpty()) return null
             val chainTrafficSet = HashSet<ProxyEntity>().apply {
                 plusAssign(profileList)
                 add(entity)
@@ -463,24 +467,26 @@ fun buildConfig(
         if (buildSelector) {
             val list = group.id.let { SagerDatabase.proxyDao.getByGroup(it) }
             list.forEach {
-                tagMap[it.id] = buildChain(it.id, it)
+                buildChain(it.id, it)?.let { tag -> tagMap[it.id] = tag }
             }
+            val selectedTag = tagMap[proxy.id] ?: throw EmptyProxyChainException()
             outbounds.add(0, Outbound_SelectorOptions().apply {
                 type = "selector"
                 tag = TAG_PROXY
-                default_ = tagMap[proxy.id]
+                default_ = selectedTag
                 outbounds = tagMap.values.toList()
             })
         } else {
-            buildChain(0, proxy)
+            if (buildChain(0, proxy) == null) throw EmptyProxyChainException()
         }
         // build outbounds from route item
         extraProxies.forEach { (key, p) ->
-            tagMap[key] = buildChain(key, p)
+            buildChain(key, p)?.let { tag -> tagMap[key] = tag }
         }
 
         // apply user rules
         for (rule in extraRules) {
+            if (rule.outbound in extraProxies && rule.outbound !in tagMap) continue
             if (rule.packages.isNotEmpty()) {
                 PackageCache.awaitLoadSync()
             }

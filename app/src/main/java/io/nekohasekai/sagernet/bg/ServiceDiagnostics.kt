@@ -2,6 +2,8 @@ package io.nekohasekai.sagernet.bg
 
 import android.content.Context
 import android.os.Process
+import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.fmt.EmptyProxyChainException
 import io.nekohasekai.sagernet.plugin.PluginManager
 import org.json.JSONObject
 import java.io.File
@@ -82,6 +84,7 @@ internal object ServiceDiagnostics {
         val summary = "${stage.label}失败 · $type"
         append(context, ServiceDiagnostic(System.currentTimeMillis(), "ERROR", stage.label, summary, safeTrace(error)))
         return when (error) {
+            is EmptyProxyChainException -> context.getString(R.string.empty_proxy_chain)
             is PluginManager.PluginNotFoundException -> "当前配置所需的协议插件未安装。请查看运行日志。"
             is UnknownHostException -> "${stage.label}失败，未能解析服务器。请查看运行日志。"
             else -> "$summary。请查看运行日志。"

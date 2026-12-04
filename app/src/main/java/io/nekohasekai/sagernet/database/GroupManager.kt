@@ -100,8 +100,15 @@ object GroupManager {
     suspend fun deleteGroup(groupId: Long) {
         SagerDatabase.groupDao.deleteById(groupId)
         SagerDatabase.proxyDao.deleteByGroup(groupId)
-        iterator { groupRemoved(groupId) }
-        SubscriptionUpdater.reconfigureUpdater()
+        postRemoval(groupId)
+    }
+
+    suspend fun postRemoval(groupId: Long) {
+        try {
+            iterator { groupRemoved(groupId) }
+        } finally {
+            SubscriptionUpdater.reconfigureUpdater()
+        }
     }
 
     suspend fun deleteGroup(group: List<ProxyGroup>) {

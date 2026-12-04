@@ -84,6 +84,7 @@ internal fun FloatingHeader(
     layer: BackdropSource?,
     radius: Dp,
     modifier: Modifier = Modifier,
+    maxContentWidth: Dp = 460.dp,
 ) {
     val colors = MaterialTheme.colorScheme
     val tint by animateColorAsState(colors.surfaceContainer.copy(alpha = when {
@@ -95,7 +96,7 @@ internal fun FloatingHeader(
     Box(modifier.fillMaxWidth()
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
         .padding(horizontal = 16.dp).padding(top = HeaderTopMargin), contentAlignment = Alignment.TopCenter) {
-        BoxWithConstraints(Modifier.widthIn(max = 460.dp).fillMaxWidth().height(HeaderHeight)) {
+        BoxWithConstraints(Modifier.widthIn(max = maxContentWidth).fillMaxWidth().height(HeaderHeight)) {
             val actionWidth by animateDpAsState(if (configuration) 144.dp else HeaderHeight, tween(240),
                 label = "顶部操作宽度")
             val titleLimit = (maxWidth - actionWidth - 10.dp).coerceAtLeast(1.dp)

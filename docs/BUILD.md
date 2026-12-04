@@ -1,28 +1,75 @@
-# 构建 XenoBox
+# 构建 XenoBox 0.2.6
 
-要求 JDK 21、Go 1.25.5、Git 和 Bash。Gradle Wrapper 为 8.13。安装 Android SDK Platform 36、Build Tools 35.0.0、NDK 28.2.13676358 和 Platform Tools。APK 的最低 Android 版本为 6.0（API 23），目标 API 为 35。
+## 获取指定源码
 
-构建脚本会在 XenoBox 同级目录检出固定的 sing-box 和 libneko 源码。请在允许写入同级目录的路径运行。首次构建需要正常访问 Google Maven、Maven Central、JitPack、GitHub 和 Go 依赖源。
+使用 Muse 交接信息中的 40 位提交 ID。开发分支为 `develop/0.2.6`。分支可能继续更新，构建记录应使用实际检出的提交。
 
 ```bash
-export ANDROID_HOME="$HOME/Android/Sdk"
+git clone --branch develop/0.2.6 https://github.com/yydxin/XenoBox.git
+cd XenoBox
+read -r -p 'Codex 交付的 40 位提交 ID：' XENO_COMMIT
+[[ "$XENO_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
+git switch --detach "$XENO_COMMIT" || exit 1
+test "$(git rev-parse HEAD)" = "$XENO_COMMIT" || exit 1
+git log -1 --format='%H %s'
+```
+
+## 环境
+
+| 组件 | 版本或要求 |
+| --- | --- |
+| 主机 | Linux x86_64、Git、Bash、可写的工程上级目录 |
+| Java | JDK 21 |
+| Go | 1.25.5，使用本机工具链 |
+| Gradle | Wrapper 8.13，Android Gradle Plugin 8.12.3 |
+| Android SDK | Command-line Tools、Platform 36、Build Tools 35.0.0、Platform Tools |
+| Android NDK | 28.2.13676358 |
+| 应用 | `io.xenobox.android`，versionName `0.2.6`，versionCode `8`，minSdk 23，targetSdk 35 |
+
+构建脚本在 XenoBox 上级目录检出固定提交的 `sing-box` 和 `libneko`，并构建项目指定版本的 gobind 和 gomobile。首次构建需要访问 Gradle 发行源、Google Maven、Maven Central、JitPack、GitHub 和 Go 依赖源。分配空间时应计入 SDK、NDK、Gradle、Go 缓存和各架构的中间产物。
+
+```bash
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
-./run lib core
-./gradlew :app:testOssDebugUnitTest :app:assembleOssDebug :app:assembleOssDebugAndroidTest :app:lintOssDebug
+export GOTOOLCHAIN=local
+java -version
+go version
+sdkmanager --licenses
+sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+test -f "$ANDROID_NDK_HOME/source.properties"
 ```
 
-调试 APK 位于 `app/build/outputs/apk/oss/debug/`，使用标准 Android 调试签名。正式发行需要独立的签名密钥与签名流程。
+## 构建与检查
 
-## 低磁盘空间的 ARM64 构建
+下面的示例构建四种 ABI 和通用 APK。每次构建均应检查任务退出状态。Muse 可使用 Bash 的 `pipefail` 在保存日志时保留失败退出状态。
 
 ```bash
-XENO_GO_TARGET=android/arm64 ./run lib core
-./gradlew -Pxeno.abis=arm64-v8a :app:testOssDebugUnitTest :app:assembleOssDebug
+set -o pipefail
+./run lib core 2>&1 | tee ../xenobox-native-build.log
+./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process \
+  :app:testOssDebugUnitTest :app:assembleOssDebug :app:assembleOssDebugAndroidTest :app:lintOssDebug \
+  2>&1 | tee ../xenobox-android-build.log
 ```
 
-连接设备后可使用 `./gradlew :app:connectedOssDebugAndroidTest` 运行设备测试。GitHub Actions 按各 ABI 生成 APK，也支持 Pull Request 和手动触发。工作流的 artifacts 分别保存 APK、JVM 测试结果、Lint 报告、设备测试结果及已捕获的模拟器截图。模拟器使用 API 34、x86_64 和固定分辨率。跑真机用例时需匹配 ABI。
+如只需常见的 ARM64 手机 APK，可限制 Go 和 Android 构建的 ABI。
 
-V2 保持 V1 应用 ID，版本号为 `0.2.0`，versionCode 为 `2`。用于原地升级的 Debug APK 需要与已安装版本使用同一个调试证书。请通过 `apksigner verify --print-certs` 核对 APK，签名私钥不属于源码或 artifacts。
+```bash
+set -o pipefail
+XENO_GO_TARGET=android/arm64 ./run lib core 2>&1 | tee ../xenobox-native-build.log
+./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process \
+  -Pxeno.abis=arm64-v8a :app:testOssDebugUnitTest :app:assembleOssDebug \
+  2>&1 | tee ../xenobox-android-build.log
+```
 
-0.2.1 起推送分支时运行 APK 构建。打开 Actions 的手动运行入口并选中 `run_checks` 可额外执行 JVM 测试、Android Lint 和模拟器；Pull Request 也会运行这些检查。Release 的本地 ARM64 APK 使用此前验收版的签名，CI 构建仍使用自己的调试密钥。
+调试 APK 位于 `app/build/outputs/apk/oss/debug/`，JVM 测试报告位于 `app/build/test-results/testOssDebugUnitTest/`，Lint 报告位于 `app/build/reports/`。请交付设备 ABI 对应的 APK、两个构建日志和实际检出的提交 ID。
+
+连接设备并确认 ABI 匹配后，运行 `./gradlew :app:connectedOssDebugAndroidTest`。只构建 ARM64 时，附加 `-Pxeno.abis=arm64-v8a`。双 Wi-Fi 真机核对项目见 [Android 双 Wi-Fi 能力](DUAL_WIFI.md)。Rust 辅助模块的独立回归命令为 `cargo test --manifest-path rust/xenocore/Cargo.toml`，它需要稳定版 Rust 工具链。
+
+现有 GitHub Actions 自动推送规则覆盖工作流文件所列分支。Pull Request 和手动运行可执行更多检查。模拟器使用 API 34、x86_64，双 Wi-Fi 厂商功能需在对应真机验证。
+
+## 签名与升级
+
+本地默认使用 Android 调试签名。若需覆盖安装到已有 0.2.5，请使用与该安装相同的证书。项目继续支持通过现有的 `XENO_KEYSTORE_PATH`、`XENO_KEYSTORE_PASSWORD`、`XENO_KEY_ALIAS` 和 `XENO_KEY_PASSWORD` 环境变量注入授权签名。用 SDK Build Tools 的 `apksigner verify --print-certs APK路径` 对比证书 SHA-256，并将证书指纹随交付提供。签名私钥和密码留在构建者的密钥存储中。
+
+0.2.6 沿用 0.2.5 的 Room 表结构和版本。应用分类继续读取已有按包名保存的分类，新增自定义项保存在应用分类偏好中。原地升级保留分组、配置、订阅配额、路由与偏好。

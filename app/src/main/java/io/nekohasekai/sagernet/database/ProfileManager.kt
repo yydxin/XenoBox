@@ -10,6 +10,7 @@ import io.nekohasekai.sagernet.ktx.applyDefaultValues
 import java.io.IOException
 import java.sql.SQLException
 import java.util.*
+import java.util.concurrent.Callable
 
 
 object ProfileManager {
@@ -75,12 +76,15 @@ object ProfileManager {
     suspend fun createProfile(groupId: Long, bean: AbstractBean): ProxyEntity {
         bean.applyDefaultValues()
 
-        val profile = ProxyEntity(groupId = groupId).apply {
-            id = 0
-            putBean(bean)
-            userOrder = SagerDatabase.proxyDao.nextOrder(groupId) ?: 1
-        }
-        profile.id = SagerDatabase.proxyDao.addProxy(profile)
+        val profile = SagerDatabase.instance.runInTransaction(Callable {
+            // An editor can outlive its group. Check the parent in the same write transaction.
+            checkNotNull(SagerDatabase.groupDao.getById(groupId))
+            ProxyEntity(groupId = groupId).apply {
+                putBean(bean)
+                userOrder = SagerDatabase.proxyDao.nextOrder(groupId) ?: 1
+                id = SagerDatabase.proxyDao.addProxy(this)
+            }
+        })
         iterator { onAdd(profile) }
         return profile
     }
