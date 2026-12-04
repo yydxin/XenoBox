@@ -44,6 +44,8 @@ import io.xenobox.android.ConfigExport
 import io.xenobox.android.ExportFormat
 import io.xenobox.android.XenoViewModel
 import io.xenobox.android.data.*
+import io.xenobox.android.ui.form.FormSchemas
+import io.xenobox.android.ui.form.SchemaFormDialog
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -285,8 +287,15 @@ internal fun ConfigurationPage(
     } }
     qr?.let { QrDialog(it) { qr = null } }
     manual?.let { protocol ->
-        ManualDialog(protocol, groups.flatMap { it.nodes }, { manual = null }) { fields, chain ->
-            model.saveManual(protocol, fields, chain)
+        val schema = FormSchemas.forProtocol(protocol)
+        if (schema != null) {
+            SchemaFormDialog(schema, schema.createValues(), { manual = null }) { values ->
+                model.saveManual(protocol, values, emptyList())
+            }
+        } else {
+            ManualDialog(protocol, groups.flatMap { it.nodes }, { manual = null }) { fields, chain ->
+                model.saveManual(protocol, fields, chain)
+            }
         }
     }
 }

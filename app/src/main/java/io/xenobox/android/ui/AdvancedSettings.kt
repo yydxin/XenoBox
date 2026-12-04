@@ -35,6 +35,8 @@ import io.xenobox.android.data.ConfigurationNode
 import io.xenobox.android.data.GroupEdit
 import io.xenobox.android.data.NodeEditor
 import io.xenobox.android.data.SubscriptionEdit
+import io.xenobox.android.ui.form.FormSchemas
+import io.xenobox.android.ui.form.SchemaFormDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -439,9 +441,17 @@ internal fun NodeSettings(model: XenoViewModel, opacity: Float) {
         if (matches.size > 40) Supporting("当前显示前 40 条。可继续搜索目标节点。")
     }
     editing?.let { (node, editor) ->
-        ManualDialog(editor.protocol, groups.flatMap(ConfigurationGroup::nodes).filter { it.id != node.id },
-            { editing = null }, editor.fields, editor.chain) { fields, chain ->
-            model.saveExistingNode(node.id, fields, chain)
+        val schema = FormSchemas.forProtocol(editor.protocol)
+        if (schema != null) {
+            SchemaFormDialog(schema, schema.editValues(editor.fields), { editing = null },
+                stateKey = node.id) { values ->
+                model.saveExistingNode(node.id, values, editor.chain)
+            }
+        } else {
+            ManualDialog(editor.protocol, groups.flatMap(ConfigurationGroup::nodes).filter { it.id != node.id },
+                { editing = null }, editor.fields, editor.chain) { fields, chain ->
+                model.saveExistingNode(node.id, fields, chain)
+            }
         }
     }
 }
