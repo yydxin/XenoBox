@@ -48,8 +48,9 @@ test -f "$ANDROID_NDK_HOME/source.properties"
 set -o pipefail
 ./run lib core 2>&1 | tee ../xenobox-native-build.log
 ./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process \
-  :app:testOssDebugUnitTest :app:assembleOssDebug :app:assembleOssDebugAndroidTest :app:lintOssDebug \
+  :app:testOssDebugUnitTest :app:assembleOssDebug :app:assembleOssDebugAndroidTest \
   2>&1 | tee ../xenobox-android-build.log
+./gradlew --no-daemon --max-workers=3 :app:lintOssDebug 2>&1 | tee ../xenobox-lint.log
 ```
 
 如只需常见的 ARM64 手机 APK，可限制 Go 和 Android 构建的 ABI。
@@ -63,6 +64,8 @@ XENO_GO_TARGET=android/arm64 ./run lib core 2>&1 | tee ../xenobox-native-build.l
 ```
 
 调试 APK 位于 `app/build/outputs/apk/oss/debug/`，JVM 测试报告位于 `app/build/test-results/testOssDebugUnitTest/`，Lint 报告位于 `app/build/reports/`。请交付设备 ABI 对应的 APK、两个构建日志和实际检出的提交 ID。
+
+Lint 单独运行。项目将 Lint 警告按错误处理，旧代码和依赖仍有报告项。请保留 Lint 日志及其退出状态，用构建日志确认 APK 是否成功生成。
 
 连接设备并确认 ABI 匹配后，运行 `./gradlew :app:connectedOssDebugAndroidTest`。只构建 ARM64 时，附加 `-Pxeno.abis=arm64-v8a`。双 Wi-Fi 真机核对项目见 [Android 双 Wi-Fi 能力](DUAL_WIFI.md)。Rust 辅助模块的独立回归命令为 `cargo test --manifest-path rust/xenocore/Cargo.toml`，它需要稳定版 Rust 工具链。
 

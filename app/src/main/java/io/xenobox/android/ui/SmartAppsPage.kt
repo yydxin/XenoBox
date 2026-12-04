@@ -69,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -112,8 +113,8 @@ internal fun AppsPage(
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(AppSort.Name) }
     var batchMode by rememberSaveable { mutableStateOf(false) }
-    var selectedPackages by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var batchTargets by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var selectedPackages by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var batchTargets by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var showPicker by rememberSaveable { mutableStateOf(false) }
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var showVpn by rememberSaveable { mutableStateOf(false) }
@@ -130,7 +131,7 @@ internal fun AppsPage(
     val selected = remember(selectedPackages, installedPackages) { selectedPackages.intersect(installedPackages) }
 
     fun finishBatch() {
-        selectedPackages = arrayListOf()
+        selectedPackages = emptyList()
         batchMode = false
     }
     BackHandler(enabled = batchMode && !showPicker && !showCreate && !showVpn, onBack = ::finishBatch)
@@ -160,15 +161,15 @@ internal fun AppsPage(
             allVisibleSelected = visiblePackages.isNotEmpty() && selected.containsAll(visiblePackages),
             onBatchToggle = { if (batchMode) finishBatch() else batchMode = true },
             onSelectVisible = {
-                selectedPackages = if (selected.containsAll(visiblePackages)) ArrayList(selected - visiblePackages)
-                else ArrayList(selected + visiblePackages)
+                selectedPackages = if (selected.containsAll(visiblePackages)) (selected - visiblePackages).toList()
+                else (selected + visiblePackages).toList()
             },
             onCategorize = {
-                batchTargets = ArrayList(selected)
+                batchTargets = selected.toList()
                 showPicker = true
             },
             onVpn = {
-                batchTargets = ArrayList(selected)
+                batchTargets = selected.toList()
                 showVpn = true
             },
             vpnEnabled = routing.enabled,
@@ -209,8 +210,8 @@ internal fun AppsPage(
                 ),
                 onClick = {
                     if (batchMode) {
-                        selectedPackages = if (app.packageName in selected) ArrayList(selected - app.packageName)
-                        else ArrayList(selected + app.packageName)
+                        selectedPackages = if (app.packageName in selected) (selected - app.packageName).toList()
+                        else (selected + app.packageName).toList()
                     } else onOpenApp(app.packageName)
                 },
             )
@@ -543,9 +544,10 @@ private fun AppListRow(
 
 @Composable
 internal fun AppIcon(app: ManagedApp, modifier: Modifier) {
-    val context = LocalContext.current
-    val icon = remember(app.icon, context) {
-        app.icon.constantState?.newDrawable(context.resources, context.theme)?.mutate() ?: app.icon
+    val resources = LocalResources.current
+    val theme = LocalContext.current.theme
+    val icon = remember(app.icon, resources, theme) {
+        app.icon.constantState?.newDrawable(resources, theme)?.mutate() ?: app.icon
     }
     AndroidView(factory = { ImageView(it) }, modifier = modifier, update = { it.setImageDrawable(icon) })
 }

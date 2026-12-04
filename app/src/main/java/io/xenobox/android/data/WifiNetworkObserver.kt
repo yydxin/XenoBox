@@ -227,8 +227,10 @@ private fun NetworkCapabilities?.defaultNetworkKind(): AppDefaultNetwork = when 
 private fun NetworkCapabilities.toObservedWifi(id: Long, includeSsid: Boolean): ObservedWifiNetwork? {
     if (!hasTransport(TRANSPORT_WIFI) || hasTransport(TRANSPORT_VPN) || !hasCapability(NET_CAPABILITY_NOT_VPN)) return null
     val info = if (Build.VERSION.SDK_INT >= 29) transportInfo as? WifiInfo else null
-    val ssid = if (includeSsid) info?.ssid?.takeUnless { it == WifiManager.UNKNOWN_SSID }
-        ?.removeSurrounding("\"")?.takeIf { it.isNotBlank() } else null
+    val ssid = if (Build.VERSION.SDK_INT >= 31 && includeSsid) {
+        info?.ssid?.takeUnless { it == WifiManager.UNKNOWN_SSID }
+            ?.removeSurrounding("\"")?.takeIf { it.isNotBlank() }
+    } else null
     val signal = info?.rssi?.takeIf { it in -126..-1 }
         ?: if (Build.VERSION.SDK_INT >= 29) signalStrength.takeIf { it in -126..-1 } else null
     val availability = when {

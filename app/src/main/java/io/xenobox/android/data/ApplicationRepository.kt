@@ -1,9 +1,11 @@
 package io.xenobox.android.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.edit
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.preference.PublicDatabase
 import java.util.UUID
@@ -15,6 +17,8 @@ internal class InvalidAppCategoryTitle : IllegalArgumentException()
 class ApplicationRepository(private val context: Context) {
     private val prefs = context.getSharedPreferences("xenobox_app_categories", Context.MODE_PRIVATE)
 
+    // The overview and filters intentionally use the packages visible to this app.
+    @SuppressLint("QueryPermissionsNeeded")
     @Suppress("DEPRECATION")
     internal fun list(classification: AppClassification): List<ManagedApp> {
         val manager = context.packageManager
@@ -71,9 +75,9 @@ class ApplicationRepository(private val context: Context) {
         if (edit.commit()) return
 
         // SharedPreferences applies edits to memory even if the write to disk fails.
-        val restore = prefs.edit()
-        changes.keys.forEach { key -> restore.putString(key, previous[key] as? String) }
-        restore.apply()
+        prefs.edit {
+            changes.keys.forEach { key -> putString(key, previous[key] as? String) }
+        }
         error("Unable to write app categories")
     }
 
