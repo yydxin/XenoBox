@@ -906,6 +906,7 @@ private fun DiagnosticsPage(model: XenoViewModel, status: ConnectionStatus, devi
         Datum("本地配置数", profiles?.toString() ?: "—")
         Datum("已确认应用分类数", model.categoryCount().toString())
         status.issue?.let { Datum("最近服务提示", it) }
+        status.issueDetail?.takeIf { it != status.issue }?.let { Datum("原始信息", it) }
         Supporting("诊断信息保留在本页，省略配置、密钥、IP 地址和应用包名。")
     }
 }

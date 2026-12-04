@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.os.RemoteException
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.aidl.ISagerNetService
@@ -24,7 +25,10 @@ data class ConnectionStatus(
     val connectedAt: Long = 0L,
     val uploadRate: Long = 0L,
     val downloadRate: Long = 0L,
+    /** Classified, user-facing failure text produced by [ConnectionErrorClassifier]. */
     val issue: String? = null,
+    /** Original unclassified failure text, kept for the diagnostics page and logs. */
+    val issueDetail: String? = null,
     val commandPending: Boolean = false,
 ) {
     val label: String
@@ -39,6 +43,11 @@ data class ConnectionStatus(
 data class DeviceNetwork(val online: Boolean, val label: String)
 
 class NetworkRepository(private val context: Context) : SagerConnection.Callback {
+
+    private companion object {
+        const val TAG = "XenoConnection"
+    }
+
     private val mutable = MutableStateFlow(ConnectionStatus())
     val status = mutable.asStateFlow()
     private var connection = SagerConnection(SagerConnection.CONNECTION_ID_XENO)
@@ -80,7 +89,10 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
         connection.disconnect(context)
         mode = null
         completeCommand()
-        mutable.value = ConnectionStatus(issue = mutable.value.issue)
+        mutable.value = ConnectionStatus(
+            issue = mutable.value.issue,
+            issueDetail = mutable.value.issueDetail,
+        )
     }
 
     fun start() {
@@ -123,11 +135,23 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
     }
 
     fun showIssue(message: String) {
-        mutable.value = mutable.value.copy(issue = message)
+        val (display, raw) = classifiedIssue(message)
+        mutable.value = mutable.value.copy(issue = display, issueDetail = raw)
+    }
+
+    /**
+     * Classifies a raw failure message for display; the original text is kept in
+     * [ConnectionStatus.issueDetail] and written to Logcat so it stays available
+     * in the diagnostics page and the service diagnostic journal.
+     */
+    private fun classifiedIssue(raw: String): Pair<String, String> {
+        val classified = ConnectionErrorClassifier.classify(raw)
+        Log.w(TAG, "Connection issue [${classified.category.name}]: $raw")
+        return classified.display to raw
     }
 
     fun clearIssue() {
-        mutable.value = mutable.value.copy(issue = null)
+        mutable.value = mutable.value.copy(issue = null, issueDetail = null)
     }
 
     override fun stateChanged(state: BaseService.State, profileName: String?, msg: String?) {
@@ -137,15 +161,27 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
 
     private fun publishState(state: BaseService.State, profileName: String?, message: String?) {
         val previous = mutable.value
+        val classified = message?.take(240)?.let(::classifiedIssue)
         val issue = when {
-            message != null -> message.take(240)
+            classified != null -> classified.first
             state == BaseService.State.Connecting || state.connected -> null
             else -> previous.issue
         }
+        val issueDetail = when {
+            classified != null -> classified.second
+            state == BaseService.State.Connecting || state.connected -> null
+            else -> previous.issueDetail
+        }
         mutable.value = if (state.connected) {
-            previous.copy(state = state, profile = profileName, connectedAt = connectedAt(), issue = issue)
+            previous.copy(
+                state = state, profile = profileName, connectedAt = connectedAt(),
+                issue = issue, issueDetail = issueDetail,
+            )
         } else {
-            ConnectionStatus(state, issue = issue, commandPending = previous.commandPending)
+            ConnectionStatus(
+                state, issue = issue, issueDetail = issueDetail,
+                commandPending = previous.commandPending,
+            )
         }
     }
 
@@ -173,9 +209,15 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
         completeCommand()
         val interrupted = previous.state.canStop || previous.commandPending
         if (interrupted) ServiceDiagnostics.event(context, ServiceStage.Binder, "启动或连接期间，服务进程断开")
-        val issue = previous.issue ?: if (interrupted) "网络服务进程意外断开。请查看运行日志。"
-            else null
-        mutable.value = ConnectionStatus(issue = issue)
+        val fallback = if (interrupted && previous.issue == null) {
+            classifiedIssue("网络服务进程意外断开。请查看运行日志。")
+        } else {
+            null
+        }
+        mutable.value = ConnectionStatus(
+            issue = previous.issue ?: fallback?.first,
+            issueDetail = previous.issueDetail ?: fallback?.second,
+        )
     }
 
     override fun cbSpeedUpdate(stats: SpeedDisplayData) {

@@ -8,6 +8,7 @@ import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
 import io.xenobox.android.data.ConfigImport
 import io.xenobox.android.data.ConfigurationGroup
+import io.xenobox.android.data.ConnectionErrorClassifier
 import io.xenobox.android.data.ConfigurationRepository
 import io.xenobox.android.data.GroupEdit
 import io.xenobox.android.data.Removal
@@ -181,9 +182,7 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val timeout = e.message?.contains("timeout", true) == true ||
-                    e.message?.contains("deadline", true) == true || e.message?.contains("超时") == true
-                mutableLatency.value = Latency.Failed(if (timeout) "测试超时" else "测试失败")
+                mutableLatency.value = Latency.Failed(ConnectionErrorClassifier.classify(e).title)
             }
         }
     }
