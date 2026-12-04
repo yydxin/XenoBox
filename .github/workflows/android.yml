@@ -77,20 +77,26 @@ jobs:
           name: "XenoBox ${{ steps.ver.outputs.version }} · 自动构建"
           body: |
             分支 ${{ github.ref_name }} · 提交 ${{ github.sha }}
-            本页由 CI 自动发布，与 Actions Artifacts 内容相同（Debug 构建，未签名正式版）。
+            本页由 CI 自动发布，与 Actions Artifacts 内容相同（Debug 构建，与正式版同一签名，可覆盖安装）。
           prerelease: true
           fail_on_unmatched_files: true
           files: app/build/outputs/apk/oss/debug/*.apk
-      - name: Run JVM tests and compile Android test APK
-        if: github.event_name == 'pull_request' || inputs.run_checks
-        run: ./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process :app:testOssDebugUnitTest :app:assembleOssDebugAndroidTest
+      - name: Check xenocore Rust crate
+        uses: dtolnay/rust-toolchain@stable
+      - name: Test xenocore Rust crate
+        run: cargo test --manifest-path rust/xenocore/Cargo.toml
+      - name: Run JVM unit tests
+        run: ./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process :app:testOssDebugUnitTest
       - name: Upload local JVM test results
-        if: always() && (github.event_name == 'pull_request' || inputs.run_checks)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: XenoBox-JVM-test-results
           path: app/build/test-results/testOssDebugUnitTest/*.xml
           if-no-files-found: ignore
+      - name: Compile Android test APK
+        if: github.event_name == 'pull_request' || inputs.run_checks
+        run: ./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process :app:assembleOssDebugAndroidTest
       - name: Run Android Lint
         if: (success() || failure()) && (github.event_name == 'pull_request' || inputs.run_checks)
         run: ./gradlew --no-daemon --max-workers=3 :app:lintOssDebug
