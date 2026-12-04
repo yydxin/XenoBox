@@ -16,6 +16,15 @@ pub const UNRESERVED_SET: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'.')
     .remove(b'~');
 
+/// url crate 的 host_str() 对 IPv6 返回带方括号形式（如 [2001:db8::1]），
+/// 而 Kotlin/OkHttp 侧返回不带方括号的地址；对拍对齐：去掉首尾方括号。
+pub fn unbracket_host(host: &str) -> String {
+    host.strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host)
+        .to_string()
+}
+
 pub fn percent_encode(value: &str) -> String {
     utf8_percent_encode(value, UNRESERVED_SET).to_string()
 }

@@ -10,6 +10,7 @@ use url::Url;
 use crate::types::{ParseError, VlessProfile};
 use crate::util::{
     form_encode, host_for_uri, percent_decode, percent_encode, port_or_default, query_map,
+    unbracket_host,
 };
 
 type Params = std::collections::HashMap<String, String>;
@@ -38,7 +39,7 @@ pub fn parse_vless(link: String) -> Result<VlessProfile, ParseError> {
 
     let mut profile = VlessProfile {
         name: url.fragment().map(percent_decode),
-        server_address: url.host_str().map(|s| s.to_string()),
+        server_address: url.host_str().map(unbracket_host),
         server_port: port_or_default(&url),
         uuid: Some(percent_decode(url.username())),
         ..Default::default()

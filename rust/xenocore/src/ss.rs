@@ -6,7 +6,7 @@ use url::Url;
 use crate::types::{ParseError, ShadowsocksProfile};
 use crate::util::{
     b64_decode_to_string, b64_encode_url_safe, form_encode, host_for_uri, percent_decode,
-    percent_encode, port_or_default, query_map,
+    percent_encode, port_or_default, query_map, unbracket_host,
 };
 
 /// 对齐 Kotlin ShadowsocksBean.fixPluginName()。
@@ -56,7 +56,7 @@ fn parse_sip002(link: &str) -> Result<ShadowsocksProfile, ParseError> {
 
     let mut profile = ShadowsocksProfile {
         name,
-        server_address: url.host_str().map(|s| s.to_string()),
+        server_address: url.host_str().map(unbracket_host),
         server_port: port_or_default(&url),
         ..Default::default()
     };
@@ -98,7 +98,7 @@ fn parse_v2rayn(link: &str) -> Result<ShadowsocksProfile, ParseError> {
     let url = parse_url(&format!("https://{decoded}"), link)?;
 
     let mut profile = ShadowsocksProfile {
-        server_address: url.host_str().map(|s| s.to_string()),
+        server_address: url.host_str().map(unbracket_host),
         server_port: port_or_default(&url),
         method: Some(percent_decode(url.username())),
         password: Some(url.password().map(percent_decode).unwrap_or_default()),
