@@ -339,10 +339,11 @@ class BaseService {
         fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
             this as Service
             val session = data
-            if (session.state != State.Stopped) return Service.START_NOT_STICKY
+            if (session.state != State.Stopped || session.connectingJob?.isActive == true) {
+                return Service.START_NOT_STICKY
+            }
 
             DataStore.baseService = this
-            session.changeState(State.Connecting)
             val startup = session.binder.launch(start = CoroutineStart.LAZY) {
                 var phase = ServiceStage.Notification
                 fun stage(next: ServiceStage) {
@@ -355,6 +356,24 @@ class BaseService {
                     // Do this before loading profiles, plugins, or the Go configuration.
                     SagerNet.updateNotificationChannels()
                     session.notification = createNotification(getString(R.string.app_name))
+
+                    stage(ServiceStage.Receivers)
+                    if (!session.closeReceiverRegistered) {
+                        val filter = IntentFilter().apply {
+                            addAction(Action.RELOAD)
+                            addAction(Intent.ACTION_SHUTDOWN)
+                            addAction(Action.CLOSE)
+                            addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+                            addAction(Action.RESET_UPSTREAM_CONNECTIONS)
+                        }
+                        ContextCompat.registerReceiver(
+                            this@Interface, session.receiver, filter, "$packageName.SERVICE",
+                            null, ContextCompat.RECEIVER_EXPORTED
+                        )
+                        session.closeReceiverRegistered = true
+                    }
+                    // The UI exposes cancel as soon as Connecting arrives.
+                    session.changeState(State.Connecting)
 
                     stage(ServiceStage.NativeInit)
                     SagerNet.application.coreInitFailure?.let { throw it }
@@ -372,22 +391,6 @@ class BaseService {
                         throw cancelled
                     } catch (error: Exception) {
                         ServiceDiagnostics.failure(this@Interface, ServiceStage.Notification, error)
-                    }
-
-                    stage(ServiceStage.Receivers)
-                    if (!session.closeReceiverRegistered) {
-                        val filter = IntentFilter().apply {
-                            addAction(Action.RELOAD)
-                            addAction(Intent.ACTION_SHUTDOWN)
-                            addAction(Action.CLOSE)
-                            addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
-                            addAction(Action.RESET_UPSTREAM_CONNECTIONS)
-                        }
-                        ContextCompat.registerReceiver(
-                            this@Interface, session.receiver, filter, "$packageName.SERVICE",
-                            null, ContextCompat.RECEIVER_EXPORTED
-                        )
-                        session.closeReceiverRegistered = true
                     }
                     BootReceiver.enabled = DataStore.persistAcrossReboot
 

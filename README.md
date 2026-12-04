@@ -20,7 +20,7 @@ IP 检测由用户主动触发。ipify 返回公网 IPv4 和 IPv6，IPWhois 读�
 - [界面规格](docs/UI_SPEC.md)
 - [原版功能迁移对照](docs/FEATURE_MAPPING.md)
 - [本地构建与 GitHub Actions](docs/BUILD.md)
-- [0.2.2 VPN 排查、悬浮界面和交付检查](docs/V2_022.md)
+- [0.2.2–0.2.3 VPN 排查、悬浮界面和交付检查](docs/V2_022.md)
 - [0.2.1 变更、修复与验收范围](docs/V2_FOLLOWUP.md)
 - [HDify 下载模块核查](docs/HDIFY_MAPPING.md)
 - [0.2.0 测试报告](docs/TEST_REPORT.md)
