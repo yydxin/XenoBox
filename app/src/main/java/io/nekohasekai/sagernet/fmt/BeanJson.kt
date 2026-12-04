@@ -249,7 +249,7 @@ object SOCKSBeanSerializer : BeanJsonSerializer<SOCKSBean>(
         fillAbstractBean(value, json)
         value.protocol = json.intField("protocol")
         value.username = json.stringField("username")
-        value.password = <redacted>
+        value.password = json.stringField("password")
         value.sUoT = json.booleanField("sUoT")
     }
 }
@@ -266,7 +266,7 @@ object HttpBeanSerializer : BeanJsonSerializer<HttpBean>(
     override fun fill(value: HttpBean, json: JsonObject) {
         fillStandardV2RayBean(value, json)
         value.username = json.stringField("username")
-        value.password = <redacted>
+        value.password = json.stringField("password")
     }
 }
 
@@ -284,7 +284,7 @@ object ShadowsocksBeanSerializer : BeanJsonSerializer<ShadowsocksBean>(
     override fun fill(value: ShadowsocksBean, json: JsonObject) {
         fillAbstractBean(value, json)
         value.method = json.stringField("method")
-        value.password = <redacted>
+        value.password = json.stringField("password")
         value.plugin = json.stringField("plugin")
         value.sUoT = json.booleanField("sUoT")
     }
@@ -314,7 +314,7 @@ object TrojanBeanSerializer : BeanJsonSerializer<TrojanBean>(
 
     override fun fill(value: TrojanBean, json: JsonObject) {
         fillStandardV2RayBean(value, json)
-        value.password = <redacted>
+        value.password = json.stringField("password")
     }
 }
 
@@ -330,7 +330,7 @@ object ShadowTLSBeanSerializer : BeanJsonSerializer<ShadowTLSBean>(
     override fun fill(value: ShadowTLSBean, json: JsonObject) {
         fillStandardV2RayBean(value, json)
         value.version = json.intField("version")
-        value.password = <redacted>
+        value.password = json.stringField("password")
     }
 }
 
@@ -351,7 +351,7 @@ object TrojanGoBeanSerializer : BeanJsonSerializer<TrojanGoBean>(
 
     override fun fill(value: TrojanGoBean, json: JsonObject) {
         fillAbstractBean(value, json)
-        value.password = <redacted>
+        value.password = json.stringField("password")
         value.sni = json.stringField("sni")
         value.type = json.stringField("type")
         value.host = json.stringField("host")
@@ -377,7 +377,7 @@ object MieruBeanSerializer : BeanJsonSerializer<MieruBean>(
         fillAbstractBean(value, json)
         value.protocol = json.stringField("protocol")
         value.username = json.stringField("username")
-        value.password = <redacted>
+        value.password = json.stringField("password")
         value.mtu = json.intField("mtu")
     }
 }
@@ -401,7 +401,7 @@ object NaiveBeanSerializer : BeanJsonSerializer<NaiveBean>(
         fillAbstractBean(value, json)
         value.proto = json.stringField("proto")
         value.username = json.stringField("username")
-        value.password = <redacted>
+        value.password = json.stringField("password")
         value.extraHeaders = json.stringField("extraHeaders")
         value.sni = json.stringField("sni")
         value.certificates = json.stringField("certificates")
@@ -471,7 +471,7 @@ object SSHBeanSerializer : BeanJsonSerializer<SSHBean>(
         fillAbstractBean(value, json)
         value.username = json.stringField("username")
         value.authType = json.intField("authType")
-        value.password = <redacted>
+        value.password = json.stringField("password")
         value.privateKey = json.stringField("privateKey")
         value.privateKeyPassphrase = json.stringField("privateKeyPassphrase")
         value.publicKey = json.stringField("publicKey")
@@ -558,7 +558,7 @@ object AnyTLSBeanSerializer : BeanJsonSerializer<AnyTLSBean>(
 
     override fun fill(value: AnyTLSBean, json: JsonObject) {
         fillAbstractBean(value, json)
-        value.password = <redacted>
+        value.password = json.stringField("password")
         value.sni = json.stringField("sni")
         value.alpn = json.stringField("alpn")
         value.certificates = json.stringField("certificates")

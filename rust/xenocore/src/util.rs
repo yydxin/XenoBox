@@ -82,8 +82,19 @@ pub fn query_map(url: &Url) -> HashMap<String, String> {
 }
 
 /// OkHttp 的 port 语义：未写端口时返回 scheme 默认端口（https = 443）。
+/// 手工实现已知 scheme 默认端口，不依赖 url crate 的 port_or_known_port
+/// （该方法在当前解析到的 url 版本中不存在）。
 pub fn port_or_default(url: &Url) -> Option<i32> {
-    url.port_or_known_port().map(|p| p as i32)
+    if let Some(port) = url.port() {
+        return Some(port as i32);
+    }
+    match url.scheme() {
+        "http" | "ws" => Some(80),
+        "https" | "wss" => Some(443),
+        "ftp" => Some(21),
+        "gopher" => Some(70),
+        _ => None,
+    }
 }
 
 /// 拼 URI 时的主机部分：IPv6 字面量补方括号。
