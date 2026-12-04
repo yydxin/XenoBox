@@ -81,11 +81,25 @@ val Throwable.readableMessage
  * https://android.googlesource.com/platform/prebuilts/runtime/+/94fec32/appcompat/hiddenapi-light-greylist.txt#9466
  */
 
-private val socketGetFileDescriptor = Socket::class.java.getDeclaredMethod("getFileDescriptor\$")
-val Socket.fileDescriptor get() = socketGetFileDescriptor.invoke(this) as FileDescriptor
+// These hidden-API methods only exist on Android's Socket/FileDescriptor
+// implementations. Resolve them lazily and tolerantly so that loading this
+// file on a desktop JVM (unit tests) does not fail class initialization;
+// on Android the methods exist and behavior is unchanged.
+private val socketGetFileDescriptor by lazy {
+    runCatching { Socket::class.java.getDeclaredMethod("getFileDescriptor\$") }.getOrNull()
+}
+val Socket.fileDescriptor
+    get() = (socketGetFileDescriptor
+        ?: error("Socket.getFileDescriptor\$ is unavailable on this runtime")
+        ).invoke(this) as FileDescriptor
 
-private val getInt = FileDescriptor::class.java.getDeclaredMethod("getInt$")
-val FileDescriptor.int get() = getInt.invoke(this) as Int
+private val getInt by lazy {
+    runCatching { FileDescriptor::class.java.getDeclaredMethod("getInt$") }.getOrNull()
+}
+val FileDescriptor.int
+    get() = (getInt
+        ?: error("FileDescriptor.getInt\$ is unavailable on this runtime")
+        ).invoke(this) as Int
 
 suspend fun <T> HttpURLConnection.useCancellable(block: suspend HttpURLConnection.() -> T): T {
     return suspendCancellableCoroutine { cont ->
