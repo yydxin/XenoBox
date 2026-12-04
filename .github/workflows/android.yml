@@ -54,12 +54,15 @@ jobs:
           name: XenoBox-Debug-APK
           path: app/build/outputs/apk/oss/debug/*.apk
           if-no-files-found: error
+      - name: Read version
+        id: ver
+        run: echo "version=$(grep '^VERSION_NAME=' xenobox.properties | cut -d= -f2)" >> "$GITHUB_OUTPUT"
       - name: Publish Debug APKs to a GitHub prerelease
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: XenoBox 自动构建 #${{ github.run_number }}
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: "XenoBox ${{ steps.ver.outputs.version }} · 自动构建"
           body: |
             分支 ${{ github.ref_name }} · 提交 ${{ github.sha }}
             本页由 CI 自动发布，与 Actions Artifacts 内容相同（Debug 构建，未签名正式版）。
