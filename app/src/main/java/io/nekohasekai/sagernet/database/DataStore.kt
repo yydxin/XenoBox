@@ -2,18 +2,14 @@ package io.nekohasekai.sagernet.database
 
 import android.os.Binder
 import androidx.preference.PreferenceDataStore
-import io.nekohasekai.sagernet.CONNECTION_TEST_URL
 import io.nekohasekai.sagernet.GroupType
-import io.nekohasekai.sagernet.IPv6Mode
 import io.nekohasekai.sagernet.Key
-import io.nekohasekai.sagernet.TunImplementation
 import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.bg.VpnService
 import io.nekohasekai.sagernet.database.preference.OnPreferenceDataStoreChangeListener
 import io.nekohasekai.sagernet.database.preference.PublicDatabase
 import io.nekohasekai.sagernet.database.preference.RoomPreferenceDataStore
 import io.nekohasekai.sagernet.ktx.boolean
-import io.nekohasekai.sagernet.ktx.int
 import io.nekohasekai.sagernet.ktx.long
 import io.nekohasekai.sagernet.ktx.parsePort
 import io.nekohasekai.sagernet.ktx.string
@@ -91,44 +87,48 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         return SagerDatabase.groupDao.createGroup(ProxyGroup(ungrouped = true))
     }
 
-    var appTLSVersion by configurationStore.string(Key.APP_TLS_VERSION)
-    var enableClashAPI by configurationStore.boolean(Key.ENABLE_CLASH_API)
-    var showBottomBar by configurationStore.boolean(Key.SHOW_BOTTOM_BAR)
+    // Global settings are declared in GlobalSettings and accessed through
+    // the typed layer (see TypedSettings.kt); storage keys and formats are
+    // unchanged from the raw delegates used before.
 
-    var allowInsecureOnRequest by configurationStore.boolean(Key.ALLOW_INSECURE_ON_REQUEST)
-    var networkChangeResetConnections by configurationStore.boolean(Key.NETWORK_CHANGE_RESET_CONNECTIONS) { true }
-    var wakeResetConnections by configurationStore.boolean(Key.WAKE_RESET_CONNECTIONS)
+    var appTLSVersion by TypedSettingDelegate(GlobalSettings.AppTLSVersion)
+    var enableClashAPI by TypedSettingDelegate(GlobalSettings.EnableClashAPI)
+    var showBottomBar by TypedSettingDelegate(GlobalSettings.ShowBottomBar)
+
+    var allowInsecureOnRequest by TypedSettingDelegate(GlobalSettings.AllowInsecureOnRequest)
+    var networkChangeResetConnections by TypedSettingDelegate(GlobalSettings.NetworkChangeResetConnections)
+    var wakeResetConnections by TypedSettingDelegate(GlobalSettings.WakeResetConnections)
 
     //
 
-    var isExpert by configurationStore.boolean(Key.APP_EXPERT)
-    var appTheme by configurationStore.int(Key.APP_THEME)
-    var nightTheme by configurationStore.stringToInt(Key.NIGHT_THEME)
-    var serviceMode by configurationStore.string(Key.SERVICE_MODE) { Key.MODE_VPN }
+    var isExpert by TypedSettingDelegate(GlobalSettings.IsExpert)
+    var appTheme by TypedSettingDelegate(GlobalSettings.AppTheme)
+    var nightTheme by TypedSettingDelegate(GlobalSettings.NightTheme)
+    var serviceMode by TypedSettingDelegate(GlobalSettings.ServiceMode)
 
-    var trafficSniffing by configurationStore.stringToInt(Key.TRAFFIC_SNIFFING) { 1 }
-    var resolveDestination by configurationStore.boolean(Key.RESOLVE_DESTINATION)
+    var trafficSniffing by TypedSettingDelegate(GlobalSettings.TrafficSniffing)
+    var resolveDestination by TypedSettingDelegate(GlobalSettings.ResolveDestination)
 
-    var mtu by configurationStore.stringToInt(Key.MTU) { 9000 }
+    var mtu by TypedSettingDelegate(GlobalSettings.Mtu)
 
-    var bypassLan by configurationStore.boolean(Key.BYPASS_LAN)
-    var bypassLanInCore by configurationStore.boolean(Key.BYPASS_LAN_IN_CORE)
+    var bypassLan by TypedSettingDelegate(GlobalSettings.BypassLan)
+    var bypassLanInCore by TypedSettingDelegate(GlobalSettings.BypassLanInCore)
 
-    var allowAccess by configurationStore.boolean(Key.ALLOW_ACCESS)
-    var speedInterval by configurationStore.stringToInt(Key.SPEED_INTERVAL)
-    var showGroupInNotification by configurationStore.boolean("showGroupInNotification")
+    var allowAccess by TypedSettingDelegate(GlobalSettings.AllowAccess)
+    var speedInterval by TypedSettingDelegate(GlobalSettings.SpeedInterval)
+    var showGroupInNotification by TypedSettingDelegate(GlobalSettings.ShowGroupInNotification)
 
-    var globalCustomConfig by configurationStore.string(Key.GLOBAL_CUSTOM_CONFIG) { "" }
+    var globalCustomConfig by TypedSettingDelegate(GlobalSettings.GlobalCustomConfig)
 
-    var remoteDns by configurationStore.string(Key.REMOTE_DNS) { "https://dns.google/dns-query" }
-    var directDns by configurationStore.string(Key.DIRECT_DNS) { "https://223.5.5.5/dns-query" }
-    var enableDnsRouting by configurationStore.boolean(Key.ENABLE_DNS_ROUTING) { true }
-    var enableFakeDns by configurationStore.boolean(Key.ENABLE_FAKEDNS) { true }
+    var remoteDns by TypedSettingDelegate(GlobalSettings.RemoteDns)
+    var directDns by TypedSettingDelegate(GlobalSettings.DirectDns)
+    var enableDnsRouting by TypedSettingDelegate(GlobalSettings.EnableDnsRouting)
+    var enableFakeDns by TypedSettingDelegate(GlobalSettings.EnableFakeDns)
 
-    var rulesProvider by configurationStore.stringToInt(Key.RULES_PROVIDER)
-    var logLevel by configurationStore.stringToInt(Key.LOG_LEVEL)
-    var logBufSize by configurationStore.int(Key.LOG_BUF_SIZE) { 0 }
-    var acquireWakeLock by configurationStore.boolean(Key.ACQUIRE_WAKE_LOCK)
+    var rulesProvider by TypedSettingDelegate(GlobalSettings.RulesProvider)
+    var logLevel by TypedSettingDelegate(GlobalSettings.LogLevel)
+    var logBufSize by TypedSettingDelegate(GlobalSettings.LogBufSize)
+    var acquireWakeLock by TypedSettingDelegate(GlobalSettings.AcquireWakeLock)
 
     // hopefully hashCode = mHandle doesn't change, currently this is true from KitKat to Nougat
     private val userIndex by lazy { Binder.getCallingUserHandle().hashCode() }
@@ -151,29 +151,29 @@ object DataStore : OnPreferenceDataStoreChangeListener {
         configurationStore.putString(key, "$value")
     }
 
-    var ipv6Mode by configurationStore.stringToInt(Key.IPV6_MODE) { IPv6Mode.DISABLE }
+    var ipv6Mode by TypedSettingDelegate(GlobalSettings.Ipv6Mode)
 
-    var meteredNetwork by configurationStore.boolean(Key.METERED_NETWORK)
-    var proxyApps by configurationStore.boolean(Key.PROXY_APPS)
-    var bypass by configurationStore.boolean(Key.BYPASS_MODE) { true }
-    var individual by configurationStore.string(Key.INDIVIDUAL)
-    var showDirectSpeed by configurationStore.boolean(Key.SHOW_DIRECT_SPEED) { true }
+    var meteredNetwork by TypedSettingDelegate(GlobalSettings.MeteredNetwork)
+    var proxyApps by TypedSettingDelegate(GlobalSettings.ProxyApps)
+    var bypass by TypedSettingDelegate(GlobalSettings.BypassMode)
+    var individual by TypedSettingDelegate(GlobalSettings.Individual)
+    var showDirectSpeed by TypedSettingDelegate(GlobalSettings.ShowDirectSpeed)
 
-    val persistAcrossReboot by configurationStore.boolean(Key.PERSIST_ACROSS_REBOOT) { false }
+    val persistAcrossReboot by TypedSettingDelegate(GlobalSettings.AutoConnect)
 
-    var appendHttpProxy by configurationStore.boolean(Key.APPEND_HTTP_PROXY)
-    var connectionTestURL by configurationStore.string(Key.CONNECTION_TEST_URL) { CONNECTION_TEST_URL }
-    var connectionTestConcurrent by configurationStore.int("connectionTestConcurrent") { 5 }
-    var alwaysShowAddress by configurationStore.boolean(Key.ALWAYS_SHOW_ADDRESS)
+    var appendHttpProxy by TypedSettingDelegate(GlobalSettings.AppendHttpProxy)
+    var connectionTestURL by TypedSettingDelegate(GlobalSettings.ConnectionTestURL)
+    var connectionTestConcurrent by TypedSettingDelegate(GlobalSettings.ConnectionTestConcurrent)
+    var alwaysShowAddress by TypedSettingDelegate(GlobalSettings.AlwaysShowAddress)
 
-    var tunImplementation by configurationStore.stringToInt(Key.TUN_IMPLEMENTATION) { TunImplementation.GVISOR }
-    var profileTrafficStatistics by configurationStore.boolean(Key.PROFILE_TRAFFIC_STATISTICS) { true }
+    var tunImplementation by TypedSettingDelegate(GlobalSettings.TunImplementation)
+    var profileTrafficStatistics by TypedSettingDelegate(GlobalSettings.ProfileTrafficStatistics)
 
-    var yacdURL by configurationStore.string("yacdURL") { "http://127.0.0.1:9090/ui" }
+    var yacdURL by TypedSettingDelegate(GlobalSettings.YacdURL)
 
     // protocol
 
-    var globalAllowInsecure by configurationStore.boolean(Key.GLOBAL_ALLOW_INSECURE) { false }
+    var globalAllowInsecure by TypedSettingDelegate(GlobalSettings.GlobalAllowInsecure)
 
     // old cache, DO NOT ADD
 

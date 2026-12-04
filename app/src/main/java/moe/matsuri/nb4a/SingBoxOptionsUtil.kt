@@ -1,26 +1,34 @@
 package moe.matsuri.nb4a
 
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.GlobalSettings
+import io.nekohasekai.sagernet.database.StringSetting
+import io.nekohasekai.sagernet.database.TypedSettings
 import moe.matsuri.nb4a.SingBoxOptions.RuleSet
 
 object SingBoxOptionsUtil {
 
     fun domainStrategy(tag: String): String {
-        fun auto2(key: String, newS: String): String {
-            return (DataStore.configurationStore.getString(key) ?: "").replace("auto", newS)
+        fun auto2(setting: StringSetting, newS: String): String {
+            // TypedSettings preserves the historical semantics of the raw
+            // read it replaces: a missing value yields "" (the declared
+            // default of these settings), and only values outside the DNS
+            // strategy menu fall back to "" instead of leaking through.
+            return TypedSettings.get(DataStore.configurationStore, setting)
+                .replace("auto", newS)
         }
         return when (tag) {
             "dns-remote" -> {
-                auto2("domain_strategy_for_remote", "")
+                auto2(GlobalSettings.DomainStrategyForRemote, "")
             }
 
             "dns-direct" -> {
-                auto2("domain_strategy_for_direct", "")
+                auto2(GlobalSettings.DomainStrategyForDirect, "")
             }
 
             // server
             else -> {
-                auto2("domain_strategy_for_server", "prefer_ipv4")
+                auto2(GlobalSettings.DomainStrategyForServer, "prefer_ipv4")
             }
         }
     }
