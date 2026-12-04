@@ -19,6 +19,12 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      HAS_KEYSTORE: ${{ secrets.XENO_KEYSTORE_BASE64 != '' }}
+      XENO_KEYSTORE_PATH: ${{ runner.temp }}/xeno-signing.keystore
+      XENO_KEYSTORE_PASSWORD: android
+      XENO_KEY_ALIAS: androiddebugkey
+      XENO_KEY_PASSWORD: android
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,6 +48,11 @@ jobs:
         run: |
           test -f "$ANDROID_HOME/ndk/28.2.13676358/source.properties"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Restore signing keystore
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.XENO_KEYSTORE_BASE64 }}
+        run: echo "$KEYSTORE_BASE64" | base64 --decode > "$XENO_KEYSTORE_PATH"
       - name: Build native core
         env:
           GOTOOLCHAIN: local
