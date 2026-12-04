@@ -6,6 +6,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
     id("kotlin-parcelize")
+    // kotlinx.serialization: the bean classes are Java, so their serializers
+    // are hand-written KSerializer objects (see fmt/BeanJson.kt); the plugin
+    // is enabled for future Kotlin @Serializable classes.
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.2.21"
 }
 
 setupApp()
@@ -74,6 +78,7 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver:5.0.0-alpha.3")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("androidx.core:core-ktx:1.9.0")
     implementation("androidx.recyclerview:recyclerview:1.3.0")
     implementation("androidx.activity:activity-ktx:1.10.1")

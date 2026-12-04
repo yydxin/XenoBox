@@ -35,9 +35,22 @@ public class KryoConverters {
 
     private static final byte[] NULL = new byte[0];
 
+    /**
+     * Writes use the JSON format (see BeanJson) for every registered bean
+     * type. Types without a JSON serializer (currently only ProxyEntity,
+     * whose own buffer layout is its parcel format) keep the legacy Kryo
+     * writer below; reads accept both formats, so existing databases and
+     * shared sn:// links keep working.
+     */
     @TypeConverter
     public static byte[] serialize(Serializable bean) {
         if (bean == null) return NULL;
+        byte[] json = BeanJson.encode(bean);
+        if (json != null) return json;
+        return serializeLegacy(bean);
+    }
+
+    private static byte[] serializeLegacy(Serializable bean) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteBufferOutput buffer = KryosKt.byteBuffer(out);
         bean.serializeToBuffer(buffer);
@@ -48,6 +61,16 @@ public class KryoConverters {
 
     public static <T extends Serializable> T deserialize(T bean, byte[] bytes) {
         if (bytes == null) return bean;
+        if (BeanJson.isJsonFormat(bytes)) {
+            try {
+                BeanJson.decodeInto(bean, bytes);
+            } catch (Exception e) {
+                Logs.INSTANCE.w(e);
+            }
+            bean.initializeDefaultValues();
+            return bean;
+        }
+        // Legacy Kryo payload (written by an older version): read-only fallback.
         ByteArrayInputStream input = new ByteArrayInputStream(bytes);
         ByteBufferInput buffer = KryosKt.byteBuffer(input);
         try {

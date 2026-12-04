@@ -78,6 +78,16 @@ public abstract class AbstractBean extends Serializable {
 
     private transient boolean serializeWithoutName;
 
+    /**
+     * Whether the next {@link KryoConverters#serialize} call must omit
+     * {@link #name}. Set temporarily by {@link #equals} and {@link #hashCode};
+     * the JSON encoder in BeanJson honors it exactly like
+     * {@link #serializeToBuffer} does, so equality stays name-insensitive.
+     */
+    public boolean isSerializeWithoutName() {
+        return serializeWithoutName;
+    }
+
     @Override
     public void serializeToBuffer(@NonNull ByteBufferOutput output) {
         serialize(output);
