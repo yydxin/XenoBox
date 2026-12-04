@@ -131,14 +131,26 @@ object RawUpdater : GroupUpdater() {
 
         Logs.d("Unique profiles: ${nameMap.size}")
 
-        val toDelete = ArrayList<ProxyEntity>()
-        val toReplace = exists.mapNotNull { entity ->
-            val name = entity.displayName()
-            if (nameMap.contains(name)) name to entity else let {
-                toDelete.add(entity)
-                null
+        val byName = exists.associateBy { it.displayName() }
+        val toReplace = nameMap.keys.mapNotNull { name -> byName[name]?.let { name to it } }.toMap().toMutableMap()
+        val unmatchedOld = exists.filter { it.displayName() !in nameMap }
+            .groupBy { entity -> Protocols.Deduplication(entity.requireBean(), entity.requireBean().javaClass.name) }
+        val unmatchedNew = nameMap.filterKeys { it !in toReplace }.entries
+            .groupBy { (_, bean) -> Protocols.Deduplication(bean, bean.javaClass.name) }
+        unmatchedNew.forEach { (signature, candidates) ->
+            val candidate = candidates.singleOrNull()
+            val old = unmatchedOld[signature]?.singleOrNull()
+            if (candidate != null && old != null) {
+                val oldBean = old.requireBean()
+                val comparison = candidate.value.clone().apply {
+                    customOutboundJson = oldBean.customOutboundJson
+                    customConfigJson = oldBean.customConfigJson
+                }
+                if (oldBean == comparison) toReplace[candidate.key] = old
             }
-        }.toMap()
+        }
+        val replacementIds = toReplace.values.mapTo(HashSet()) { it.id }
+        val toDelete = exists.filter { it.id !in replacementIds }
 
         Logs.d("toDelete profiles: ${toDelete.size}")
         Logs.d("toReplace profiles: ${toReplace.size}")
@@ -159,7 +171,7 @@ object RawUpdater : GroupUpdater() {
                 bean.customOutboundJson = existsBean.customOutboundJson
                 bean.customConfigJson = existsBean.customConfigJson
                 when {
-                    existsBean != bean -> {
+                    existsBean != bean || entity.displayName() != name -> {
                         changed++
                         entity.putBean(bean)
                         entity.userOrder = userOrder

@@ -66,9 +66,8 @@ class IpRepository(
         val v4 = async { lookup(Request.Builder().url(ipv4Endpoint).build()) { parseAddress(it, false) } }
         val v6 = async { lookup(Request.Builder().url(ipv6Endpoint).build()) { parseAddress(it, true) } }
         val v4Result = v4.await()
-        val v6Result = v6.await()
-        val address = (v4Result as? Lookup.Found)?.value ?: (v6Result as? Lookup.Found)?.value
-            ?: return@coroutineScope IpReport(v4Result, v6Result, null, null, null, transport, time)
+        val address = (v4Result as? Lookup.Found)?.value ?: (v6.await() as? Lookup.Found)?.value
+            ?: return@coroutineScope IpReport(v4Result, v6.await(), null, null, null, transport, time)
 
         val metadata = async {
             val url = metadataEndpoint.newBuilder().addPathSegment(address).build()
@@ -101,7 +100,7 @@ class IpRepository(
             }
         }
 
-        IpReport(v4Result, v6Result, address, metadata.await(), reputation.await(), transport, time)
+        IpReport(v4Result, v6.await(), address, metadata.await(), reputation.await(), transport, time)
     }
 
     private fun parseAddress(data: JSONObject, ipv6: Boolean): String {

@@ -54,6 +54,7 @@ data class ConfigurationGroup(
     val selector: Boolean,
     val frontProxy: Long,
     val landingProxy: Long,
+    val subscriptionInfoIds: Set<Long> = emptySet(),
 )
 
 sealed interface ConfigImport {
@@ -70,6 +71,7 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
 
     fun observe() = combine(groups.observeAll(), profiles.observeAll(), preferences.aliases) { allGroups, allProfiles, aliases ->
         val profilesByGroup = allProfiles.groupBy { it.groupId }
+        val activeProfile = DataStore.selectedProxy
         allGroups.map { group ->
             val nodes = profilesByGroup[group.id].orEmpty().mapNotNull { entity ->
                 runCatching {
@@ -82,9 +84,17 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
                 GroupOrder.BY_DELAY -> nodes.sortedBy { it.delay ?: Int.MAX_VALUE }
                 else -> nodes
             }
-            ConfigurationGroup(group.id, group.displayName(), group.order,
-                group.subscription?.let { SubscriptionQuota.fromHeader(it.subscriptionUserinfo) }, sorted, group.ungrouped,
-                group.isSelector, group.frontProxy, group.landingProxy)
+            val information = if (group.subscription == null) emptyList() else profilesByGroup[group.id].orEmpty()
+                .mapNotNull { node ->
+                    val name = runCatching { node.displayName() }.getOrNull() ?: return@mapNotNull null
+                    if (node.id != activeProfile && SubscriptionQuota.isInformationName(name)) node.id to name
+                    else null
+                }
+            val quota = group.subscription?.let {
+                SubscriptionQuota.withInformation(SubscriptionQuota.fromHeader(it.subscriptionUserinfo), information.map { item -> item.second })
+            }
+            ConfigurationGroup(group.id, group.displayName(), group.order, quota, sorted, group.ungrouped,
+                group.isSelector, group.frontProxy, group.landingProxy, information.mapTo(HashSet()) { it.first })
         }
     }.flowOn(Dispatchers.IO)
 

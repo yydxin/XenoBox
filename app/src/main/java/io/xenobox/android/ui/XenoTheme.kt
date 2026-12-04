@@ -1,12 +1,17 @@
 package io.xenobox.android.ui
 
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.RenderEffect
-import android.graphics.Shader
-import android.graphics.drawable.Animatable
 import android.os.Build
-import android.widget.ImageView
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -23,16 +28,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.ImageLoader
 import coil.decode.GifDecoder
@@ -95,8 +97,12 @@ fun XenoTheme(prefs: Preferences, onBarsChanged: (Boolean) -> Unit, manualColor:
         }
         else -> base
     }
+    val background by animateColorAsState(colors.background, tween(250), label = "主题背景")
+    val surface by animateColorAsState(colors.surface, tween(250), label = "主题卡片")
+    val chrome by animateColorAsState(colors.surfaceContainer, tween(250), label = "主题导航")
+    val animatedColors = colors.copy(background = background, surface = surface, surfaceContainer = chrome)
     LaunchedEffect(dark) { onBarsChanged(dark) }
-    MaterialExpressiveTheme(colorScheme = colors, shapes = ContinuousShapes) {
+    MaterialExpressiveTheme(colorScheme = animatedColors, shapes = ContinuousShapes) {
         CompositionLocalProvider(LocalContentColor provides colors.onBackground, content = content)
     }
 }
@@ -107,59 +113,33 @@ fun Wallpaper(
     prefs: Preferences,
     background: Color,
     modifier: Modifier = Modifier,
+    blurEnabled: Boolean = true,
 ) {
-    val name = prefs.wallpaper
     val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val owner = LocalLifecycleOwner.current
     val loader = remember(context.applicationContext) {
         ImageLoader.Builder(context.applicationContext).components {
             if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
         }.build()
     }
     DisposableEffect(loader) { onDispose { loader.shutdown() } }
-
-    Box(modifier.background(background)) {
-        if (name == null) return@Box
-        val filter = remember(prefs.brightness) {
-            val value = prefs.brightness
-            ColorMatrixColorFilter(ColorMatrix().apply { setScale(value, value, value, 1f) })
-        }
-        key(name, lifecycle) {
-            val target = remember { ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP } }
-            DisposableEffect(target, name, lifecycle) {
-                fun updateAnimation() {
-                    val animation = target.drawable as? Animatable ?: return
-                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) animation.start()
-                    else animation.stop()
-                }
-                val observer = LifecycleEventObserver { _, _ -> updateAnimation() }
-                lifecycle.addObserver(observer)
-                val request = ImageRequest.Builder(context)
-                    .data(repository.wallpaperFile(name))
-                    .size(1080, 1920)
-                    .target { drawable ->
-                        target.setImageDrawable(drawable)
-                        updateAnimation()
-                    }
-                    .build()
-                val pending = loader.enqueue(request)
-                onDispose {
-                    pending.dispose()
-                    lifecycle.removeObserver(observer)
-                    (target.drawable as? Animatable)?.stop()
-                    target.setImageDrawable(null)
-                }
+    val radius by animateFloatAsState(if (blurEnabled) prefs.blur * 26f else 0f, tween(240), label = "壁纸模糊")
+    val filter = remember(prefs.brightness) {
+        ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(prefs.brightness, prefs.brightness, prefs.brightness, 1f) })
+    }
+    Crossfade(prefs.wallpaper, modifier.background(background), animationSpec = tween(280), label = "壁纸切换") { filename ->
+        if (filename != null) {
+            val request = remember(filename, owner) {
+                ImageRequest.Builder(context).data(repository.wallpaperFile(filename))
+                    .lifecycle(owner.lifecycle).size(1080, 1920).crossfade(true).build()
             }
-            AndroidView(factory = { target }, modifier = Modifier.fillMaxSize(), update = { image ->
-                image.colorFilter = filter
-                if (Build.VERSION.SDK_INT >= 31) {
-                    val radius = prefs.blur * 32f * image.resources.displayMetrics.density
-                    image.setRenderEffect(
-                        if (radius > 0f) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
-                        else null
-                    )
-                }
-            })
-        }
+            AsyncImage(request, null, imageLoader = loader, contentScale = ContentScale.Crop,
+                colorFilter = filter, modifier = Modifier.fillMaxSize().graphicsLayer {
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        val pixels = radius.dp.toPx()
+                        renderEffect = if (pixels > .2f) BlurEffect(pixels, pixels, TileMode.Clamp) else null
+                    }
+                })
+        } else Box(Modifier.fillMaxSize())
     }
 }

@@ -97,6 +97,10 @@ class XenoActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent) {
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.let(model::acceptSharedMedia)
+            return
+        }
         if (intent.action == Intent.ACTION_VIEW) intent.dataString?.let { model.parseConfiguration(it) }
         if (intent.action == "io.xenobox.android.SCAN") scanQr()
         if (intent.action == "io.xenobox.android.CONFIGURATION") model.requestConfiguration()

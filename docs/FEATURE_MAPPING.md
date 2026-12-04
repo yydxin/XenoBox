@@ -54,3 +54,5 @@
 | 原主题及导航样式 | `appTheme`、`nightTheme`、`showBottomBar` | 外观与主题采用 V1/V2 偏好；悬浮底部导航为新版固定结构 | 模拟器通过主题切换 |
 
 手动输入和节点参数编辑覆盖 SOCKS、HTTP、Shadowsocks、VMess、VLESS、Trojan、Trojan-Go、Mieru、Naïve、Hysteria、TUIC、SSH、WireGuard、ShadowTLS、AnyTLS、自定义配置及链式代理。各协议专有选项界面的对等性和服务器连通性仍需验收。
+
+0.2.1 更新了工具和导航实现。对应改动、未验证项与独立下载模块记录于 [后续变更与验收](V2_FOLLOWUP.md) 及 [HDify 下载模块核查](HDIFY_MAPPING.md)。

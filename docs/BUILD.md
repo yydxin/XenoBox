@@ -24,3 +24,5 @@ XENO_GO_TARGET=android/arm64 ./run lib core
 连接设备后可使用 `./gradlew :app:connectedOssDebugAndroidTest` 运行设备测试。GitHub Actions 按各 ABI 生成 APK，也支持 Pull Request 和手动触发。工作流的 artifacts 分别保存 APK、JVM 测试结果、Lint 报告、设备测试结果及已捕获的模拟器截图。模拟器使用 API 34、x86_64 和固定分辨率。跑真机用例时需匹配 ABI。
 
 V2 保持 V1 应用 ID，版本号为 `0.2.0`，versionCode 为 `2`。用于原地升级的 Debug APK 需要与已安装版本使用同一个调试证书。请通过 `apksigner verify --print-certs` 核对 APK，签名私钥不属于源码或 artifacts。
+
+0.2.1 起推送分支时运行 APK 构建。打开 Actions 的手动运行入口并选中 `run_checks` 可额外执行 JVM 测试、Android Lint 和模拟器；Pull Request 也会运行这些检查。Release 的本地 ARM64 APK 使用此前验收版的签名，CI 构建仍使用自己的调试密钥。

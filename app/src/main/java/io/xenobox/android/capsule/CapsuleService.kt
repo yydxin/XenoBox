@@ -106,10 +106,13 @@ class CapsuleService : Service() {
                     return@collectLatest
                 }
                 if (visible) {
-                    removeOverlay()
+                    removeOverlay(animate = true)
                     return@collectLatest
                 }
                 val view = overlay ?: showOverlay() ?: return@collectLatest
+                if (view.alpha < 1f) {
+                    view.animate().withEndAction(null).alpha(1f).scaleX(1f).scaleY(1f).setDuration(360).start()
+                }
                 do {
                     val seconds = ((SystemClock.elapsedRealtime() - status.connectedAt) / 1000)
                         .coerceAtLeast(0L).takeIf { status.connectedAt != 0L } ?: 0L
@@ -151,6 +154,9 @@ class CapsuleService : Service() {
             y = dp(76)
         }
         return try {
+            view.alpha = 0f
+            view.scaleX = .88f
+            view.scaleY = .88f
             windows.addView(view, params)
             overlay = view
             view
@@ -168,15 +174,21 @@ class CapsuleService : Service() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
-    private fun removeOverlay() {
-        overlay?.let { view ->
+    private fun removeOverlay(animate: Boolean = false) {
+        val view = overlay ?: return
+        fun detach() {
+            if (overlay !== view) return
+            overlay = null
             try {
                 windows.removeViewImmediate(view)
             } catch (_: IllegalArgumentException) {
                 // Android already removed the window.
             }
         }
-        overlay = null
+        view.animate().withEndAction(null).cancel()
+        if (animate) {
+            view.animate().alpha(0f).scaleX(.88f).scaleY(.88f).setDuration(240).withEndAction(::detach).start()
+        } else detach()
     }
 
     override fun onDestroy() {

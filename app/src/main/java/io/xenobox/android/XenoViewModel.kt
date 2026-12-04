@@ -406,18 +406,37 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { perform("无法恢复默认壁纸。") { appearance.resetWallpaper() } }
     }
 
-    fun lookupIp(key: String?) {
-        if (lookup?.isActive == true) return
+    private val mutableSharedMedia = MutableStateFlow<String?>(null)
+    val sharedMedia = mutableSharedMedia.asStateFlow()
+    fun acceptSharedMedia(text: String) {
+        mutableSharedMedia.value = text.trim().take(4096)
+    }
+    fun dismissSharedMedia() { mutableSharedMedia.value = null }
+
+    private var reputationKey: String? = null
+
+    fun setReputationKey(key: String?) {
         if (key != null && (key.length !in 1..128 || key.any { it.code !in 33..126 })) {
             notify("请检查 AbuseIPDB API 密钥格式。")
             return
         }
+        reputationKey = key
+        notify(if (key == null) "已清除本次会话的密钥" else "已在本次会话启用密钥")
+    }
+
+    fun lookupIp() {
+        if (lookup?.isActive == true) return
+        val key = reputationKey.takeIf { appearance.state.value.reputation }
         lookup = viewModelScope.launch {
             mutableIpRunning.value = true
             mutableReport.value = null
             try {
                 val local = network.deviceNetwork()
-                mutableReport.value = ip.detect(local.online, local.label, key)
+                val next = ip.detect(local.online, local.label, key)
+                mutableReport.value = next
+                if (next.ipv4 is io.xenobox.android.data.Lookup.Failed && next.ipv6 is io.xenobox.android.data.Lookup.Failed) {
+                    io.xenobox.android.data.DiagnosticLog.warn("IP 检测", "无法读取公网地址")
+                }
             } finally {
                 mutableIpRunning.value = false
             }

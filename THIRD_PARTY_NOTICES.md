@@ -13,3 +13,5 @@
 IP 查询使用 [ipify](https://www.ipify.org/)、[IPWhois](https://ipwhois.io/terms) 和可选 [AbuseIPDB](https://www.abuseipdb.com/legal) 接口，受各服务条款约束。
 
 V2 应用标志与连接按钮使用原项目的 `ic_launcher`、`ic_service_idle` 和 `ic_service_busy`。对应源码路径随原项目 GPL 授权与作者署名分发。
+
+0.2.1 的悬浮背景采样使用 Android 与 Jetpack Compose 现有 API。HDify 仅作源码审查，直链下载实现使用 Android DownloadManager 和项目已有 OkHttp、Coil，未引入 HDify 代码或其平台提取器。[审查记录](docs/HDIFY_MAPPING.md)

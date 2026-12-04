@@ -13,9 +13,6 @@ import io.nekohasekai.sagernet.bg.SagerConnection
 import io.nekohasekai.sagernet.database.DataStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 data class ConnectionStatus(
     val state: BaseService.State = BaseService.State.Idle,
@@ -39,14 +36,21 @@ data class DeviceNetwork(val online: Boolean, val label: String)
 class NetworkRepository(private val context: Context) : SagerConnection.Callback {
     private val mutable = MutableStateFlow(ConnectionStatus())
     val status = mutable.asStateFlow()
-    private val mutableEvents = MutableStateFlow<List<String>>(emptyList())
-    val events = mutableEvents.asStateFlow()
+    private var lastEvent: Pair<BaseService.State, String?>? = null
 
     private fun record(status: ConnectionStatus) {
-        val time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
-        val event = status.issue ?: status.label
-        mutableEvents.update { (it + "$time  $event").takeLast(50) }
+        val event = status.state to status.issue
+        if (lastEvent == event) return
+        lastEvent = event
+        if (status.issue != null) DiagnosticLog.warn("网络服务", status.issue)
+        else when (status.state) {
+            BaseService.State.Connecting -> DiagnosticLog.info("网络服务", "启动服务并加载配置")
+            BaseService.State.Connected -> DiagnosticLog.info("网络服务", "服务已连接")
+            BaseService.State.Stopping, BaseService.State.Stopped -> DiagnosticLog.info("网络服务", status.label)
+            BaseService.State.Idle -> Unit
+        }
     }
+
     private val connection = SagerConnection(SagerConnection.CONNECTION_ID_XENO)
     private val consumers = mutableSetOf<Any>()
     private var mode: String? = null

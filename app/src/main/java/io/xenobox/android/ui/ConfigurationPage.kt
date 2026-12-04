@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -49,12 +50,12 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class Menu { Add, More, Search, Manual, Order, Group, Share, Export }
+internal enum class ConfigMenu { Add, More, Search, Manual, Order, Group, Share, Export }
 
 @Composable
 internal fun ConfigurationPage(
     model: XenoViewModel, status: ConnectionStatus, opacity: Float, scanQr: () -> Unit,
-    importFile: () -> Unit, exportFile: (ConfigExport) -> Unit,
+    importFile: () -> Unit, exportFile: (ConfigExport) -> Unit, topMenu: MutableState<ConfigMenu?>,
 ) {
     val groups by model.groups.collectAsStateWithLifecycle()
     val groupId by model.group.collectAsStateWithLifecycle()
@@ -64,8 +65,8 @@ internal fun ConfigurationPage(
     val exported by model.export.collectAsStateWithLifecycle()
     val removal by model.pendingRemoval.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var top by rememberSaveable { mutableStateOf<Menu?>(null) }
-    var groupMenu by rememberSaveable(groupId) { mutableStateOf<Menu?>(null) }
+    var top by topMenu
+    var groupMenu by rememberSaveable(groupId) { mutableStateOf<ConfigMenu?>(null) }
     var query by rememberSaveable(groupId) { mutableStateOf("") }
     var nodeMenu by rememberSaveable(groupId) { mutableStateOf<Long?>(null) }
     var manual by rememberSaveable { mutableStateOf<ManualProtocol?>(null) }
@@ -77,39 +78,38 @@ internal fun ConfigurationPage(
     var qr by remember { mutableStateOf<String?>(null) }
     val current = groups.firstOrNull { it.id == groupId }
     val nodes = remember(current, query) {
-        current?.nodes.orEmpty().filter { it.name.contains(query, true) || it.type.contains(query, true) }
+        current?.nodes.orEmpty().filter {
+            it.id !in current?.subscriptionInfoIds.orEmpty() && (it.name.contains(query, true) || it.type.contains(query, true))
+        }
     }
     val buttonEnabled = busy == null
 
-    fun choose(menu: Menu) { top = if (top == menu) null else menu }
     fun launchUpdate() {
         if (current?.quota == null) model.notify("当前分组未设置订阅。")
         else if (!status.state.connected) confirmUpdate = true
         else model.refreshSubscription(current.id, false)
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item(key = "toolbar") {
-            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("配置", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground)
-                IconButton(shape = ContinuousCorners(18.dp), onClick = { choose(Menu.Search) }) { Icon(Icons.Default.Search, "搜索当前分组") }
-                IconButton(shape = ContinuousCorners(18.dp), onClick = { choose(Menu.Add) }) { Icon(Icons.Default.Add, "添加配置") }
-                IconButton(shape = ContinuousCorners(18.dp), onClick = { choose(Menu.More) }) { Icon(Icons.Default.MoreVert, "配置更多菜单") }
-            }
-        }
+    val padding = LocalPagePadding.current
+    val state = rememberLazyListState()
+    LaunchedEffect(top) {
+        if (top != null && state.firstVisibleItemIndex > 0) state.animateScrollToItem(0)
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
+        top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)) {
         item(key = "topmenu") {
-            when (top) {
-                Menu.Search -> OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+            androidx.compose.animation.AnimatedContent(top, label = "配置菜单") { menu ->
+                when (menu) {
+                ConfigMenu.Search -> OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                     singleLine = true, label = { Text("搜索当前分组") })
-                Menu.Add -> InlineMenu(listOf(
+                ConfigMenu.Add -> InlineMenu(listOf(
                     "扫描二维码" to { top = null; scanQr() },
                     "从剪切板导入" to { top = null; model.parseConfiguration(SagerNet.getClipboardText()) },
                     "从文件中导入" to { top = null; importFile() },
-                    "手动输入 ›" to { top = Menu.Manual },
+                    "手动输入 ›" to { top = ConfigMenu.Manual },
                 ), buttonEnabled)
-                Menu.More -> InlineMenu(listOf(
+                ConfigMenu.More -> InlineMenu(listOf(
                     "更新当前组订阅" to { top = null; launchUpdate() },
                     "清空流量统计数据" to { top = null; clearTraffic = true },
                     "删除重复的服务器" to { top = null; current?.let { model.prepareRemoval(it.id, Removal.Duplicate) }; Unit },
@@ -117,19 +117,20 @@ internal fun ConfigurationPage(
                     "URL Test" to { top = null; current?.let { model.testGroup(it.id, true) }; Unit },
                     "清理测试结果" to { top = null; current?.let { model.clearGroupTests(it.id) }; Unit },
                     "清理不可用配置" to { top = null; current?.let { model.prepareRemoval(it.id, Removal.Failed) }; Unit },
-                    "排序 ›" to { top = Menu.Order },
+                    "排序 ›" to { top = ConfigMenu.Order },
                 ), buttonEnabled)
-                Menu.Order -> InlineMenu(listOf(
+                ConfigMenu.Order -> InlineMenu(listOf(
                     "原始顺序" to GroupOrder.ORIGIN, "按名称" to GroupOrder.BY_NAME, "按延迟" to GroupOrder.BY_DELAY
                 ).map { (name, order) ->
                     (if (current?.order == order) "✓ $name" else name) to {
                         current?.let { model.orderGroup(it.id, order) }; top = null
                     }
                 })
-                Menu.Manual -> InlineMenu(ManualProtocol.entries.map { protocol ->
+                ConfigMenu.Manual -> InlineMenu(ManualProtocol.entries.map { protocol ->
                     protocol.title to { manual = protocol; top = null }
                 })
                 else -> Unit
+                }
             }
         }
         item(key = "groups") {
@@ -142,7 +143,9 @@ internal fun ConfigurationPage(
                         contentColor = if (active) colors.onPrimary else colors.onSurface) {
                         Box(Modifier.widthIn(max = 150.dp).heightIn(min = 48.dp).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center) {
-                            Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            androidx.compose.animation.Crossfade(item.name, label = "分组名称") {
+                                Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
@@ -169,29 +172,29 @@ internal fun ConfigurationPage(
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
                             Text(current.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Supporting("${current.nodes.size} 个配置")
+                            Supporting("${current.nodes.count { it.id !in current.subscriptionInfoIds }} 个配置")
                         }
                         IconButton(shape = ContinuousCorners(18.dp), onClick = { renameGroup = true }, enabled = buttonEnabled) { Icon(Icons.Default.Edit, "重命名分组") }
                         if (current.quota != null) {
                             IconButton(shape = ContinuousCorners(18.dp), onClick = ::launchUpdate, enabled = buttonEnabled) { Icon(Icons.Default.Refresh, "刷新订阅") }
                         }
-                        IconButton(shape = ContinuousCorners(18.dp), onClick = { groupMenu = if (groupMenu == null) Menu.Group else null }) {
+                        IconButton(shape = ContinuousCorners(18.dp), onClick = { groupMenu = if (groupMenu == null) ConfigMenu.Group else null }) {
                             Icon(Icons.Default.MoreVert, "分组更多菜单")
                         }
                     }
                     when (groupMenu) {
-                        Menu.Group -> InlineMenu(buildList {
-                            if (current.quota != null) add("分享订阅 ›" to { groupMenu = Menu.Share })
-                            add("导出 ›" to { groupMenu = Menu.Export })
+                        ConfigMenu.Group -> InlineMenu(buildList {
+                            if (current.quota != null) add("分享订阅 ›" to { groupMenu = ConfigMenu.Share })
+                            add("导出 ›" to { groupMenu = ConfigMenu.Export })
                             add("清空" to {
                                 groupMenu = null
                                 model.prepareRemoval(current.id, Removal.Clear)
                             })
                         }, buttonEnabled)
-                        Menu.Share, Menu.Export -> {
-                            val share = groupMenu == Menu.Share
+                        ConfigMenu.Share, ConfigMenu.Export -> {
+                            val share = groupMenu == ConfigMenu.Share
                             InlineMenu(listOf(
-                                "‹ 返回" to { groupMenu = Menu.Group },
+                                "‹ 返回" to { groupMenu = ConfigMenu.Group },
                                 "导出到剪切板" to { groupMenu = null; model.prepareExport(current.id, share, ExportFormat.Clipboard) },
                                 (if (share) "二维码" else "导出到文件") to {
                                     groupMenu = null
@@ -209,7 +212,7 @@ internal fun ConfigurationPage(
                 if (nodes.isEmpty()) Supporting(if (query.isBlank()) "当前分组暂无配置" else "没有匹配的配置")
             }
             items(nodes, key = { it.id }) { node ->
-                Panel(opacity) {
+                Panel(opacity, Modifier.animateItem()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f).heightIn(min = 48.dp).selectable(node.id == selected,
                             enabled = !status.state.started || status.state.connected, role = Role.RadioButton, onClick = { model.selectProfile(node.id) }),
@@ -217,7 +220,7 @@ internal fun ConfigurationPage(
                             RadioButton(node.id == selected, onClick = null)
                             Spacer(Modifier.width(8.dp))
                             Column {
-                                Text(node.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                androidx.compose.animation.Crossfade(node.name, label = "节点名称") { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                                 Supporting(listOfNotNull(node.type, when {
                                     node.delay != null -> "${node.delay} ms"
                                     node.status > 1 -> "测试失败"
@@ -402,4 +405,17 @@ internal fun ManualDialog(protocol: ManualProtocol, nodes: List<ConfigurationNod
                 else invalid = true
             }) { Text("保存") }
         }, dismissButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = dismiss) { Text("取消") } })
+}
+
+@Composable
+internal fun ConfigurationActions(menu: MutableState<ConfigMenu?>) {
+    for ((icon, label, target) in listOf(
+        Triple(Icons.Default.Search, "搜索当前分组", ConfigMenu.Search),
+        Triple(Icons.Default.Add, "添加配置", ConfigMenu.Add),
+        Triple(Icons.Default.MoreVert, "配置更多菜单", ConfigMenu.More),
+    )) {
+        IconButton(shape = ContinuousCorners(18.dp), onClick = {
+            menu.value = if (menu.value == target) null else target
+        }) { Icon(icon, label) }
+    }
 }

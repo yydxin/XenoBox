@@ -2,9 +2,14 @@ name: XenoBox Android
 
 on:
   push:
-    branches: [main, xenobox-v2]
+    branches: [main, xenobox-v2, xenobox-refinement]
   pull_request:
   workflow_dispatch:
+    inputs:
+      run_checks:
+        description: Run JVM tests, Android Lint, and the Android emulator
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,38 +44,42 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: ./run lib core
-      - name: Compile Kotlin, run unit tests, and assemble Debug APKs
-        run: ./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process :app:compileOssDebugKotlin :app:testOssDebugUnitTest :app:assembleOssDebug :app:assembleOssDebugAndroidTest
+      - name: Compile and assemble Debug APKs
+        run: ./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process :app:assembleOssDebug
       - name: Upload signed Debug APKs
         uses: actions/upload-artifact@v4
         with:
           name: XenoBox-Debug-APK
           path: app/build/outputs/apk/oss/debug/*.apk
           if-no-files-found: error
+      - name: Run JVM tests and compile Android test APK
+        if: github.event_name == 'pull_request' || inputs.run_checks
+        run: ./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process :app:testOssDebugUnitTest :app:assembleOssDebugAndroidTest
       - name: Upload local JVM test results
-        if: always()
+        if: always() && (github.event_name == 'pull_request' || inputs.run_checks)
         uses: actions/upload-artifact@v4
         with:
           name: XenoBox-JVM-test-results
           path: app/build/test-results/testOssDebugUnitTest/*.xml
           if-no-files-found: ignore
       - name: Run Android Lint
+        if: (success() || failure()) && (github.event_name == 'pull_request' || inputs.run_checks)
         run: ./gradlew --no-daemon --max-workers=3 :app:lintOssDebug
       - name: Upload Android Lint reports
-        if: always()
+        if: always() && (github.event_name == 'pull_request' || inputs.run_checks)
         uses: actions/upload-artifact@v4
         with:
           name: XenoBox-Android-Lint
           path: app/build/reports/lint-results-ossDebug.*
           if-no-files-found: ignore
       - name: Enable emulator acceleration
-        if: success() || failure()
+        if: (success() || failure()) && (github.event_name == 'pull_request' || inputs.run_checks)
         run: |
           echo 'SUBSYSTEM=="misc", KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Run Compose device tests on Android 14
-        if: (success() || failure()) && hashFiles('app/build/outputs/apk/oss/debug/*.apk') != ''
+        if: (success() || failure()) && (github.event_name == 'pull_request' || inputs.run_checks) && hashFiles('app/build/outputs/apk/oss/debug/*.apk') != ''
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -79,7 +88,7 @@ jobs:
           disable-animations: true
           script: bash buildScript/xenobox-emulator-test.sh
       - name: Capture files from the emulator
-        if: always()
+        if: always() && (github.event_name == 'pull_request' || inputs.run_checks)
         uses: actions/upload-artifact@v4
         with:
           name: XenoBox-Android-device-test

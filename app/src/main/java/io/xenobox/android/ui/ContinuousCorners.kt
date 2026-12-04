@@ -1,6 +1,9 @@
 package io.xenobox.android.ui
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.RowScope
@@ -75,6 +78,8 @@ internal fun ContinuousButton(
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val roundness by animateDpAsState(if (pressed) pressedRadius else radius, label = "按压形变")
-    Button(onClick, modifier, enabled, shape = ContinuousCorners(roundness),
+    val scale by animateFloatAsState(if (pressed) .96f else 1f,
+        spring(dampingRatio = .65f, stiffness = 500f), label = "按钮按压")
+    Button(onClick, modifier.graphicsLayer { scaleX = scale; scaleY = scale }, enabled, shape = ContinuousCorners(roundness),
         colors = colors, interactionSource = interactions, content = content)
 }
