@@ -49,7 +49,7 @@ func StunTest(server string) *StunResult {
 		text += fmt.Sprintln("Normal NAT Type:", natBehavior.NormalType())
 	}
 
-	ret.Success = true
+	ret.Success = host != nil || natBehavior != nil
 	ret.Text = strings.TrimRight(text, "\n")
 	return ret
 }

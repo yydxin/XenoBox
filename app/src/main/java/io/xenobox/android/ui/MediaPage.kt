@@ -18,6 +18,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.xenobox.android.XenoViewModel
 import io.xenobox.android.data.DiagnosticLog
 import io.xenobox.android.data.MediaDownloads
+import io.xenobox.android.data.MediaInspectionException
 import io.xenobox.android.data.MediaSource
 import io.xenobox.android.data.MediaTask
 import kotlinx.coroutines.CancellationException
@@ -38,6 +39,7 @@ internal fun MediaPage(model: XenoViewModel, opacity: Float, settings: () -> Uni
     var filename by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var revision by remember { mutableIntStateOf(0) }
     var tasks by remember { mutableStateOf<List<MediaTask>>(emptyList()) }
     var leaving by remember { mutableStateOf<MediaTask?>(null) }
     var exporting by remember { mutableStateOf<Long?>(null) }
@@ -53,10 +55,18 @@ internal fun MediaPage(model: XenoViewModel, opacity: Float, settings: () -> Uni
             model.dismissSharedMedia()
         }
     }
-    LaunchedEffect(owner) {
+    LaunchedEffect(owner, revision) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val snapshot = withContext(Dispatchers.IO) { runCatching { store.rows() }.getOrDefault(tasks) }
+                val snapshot = withContext(Dispatchers.IO) {
+                    try {
+                        store.rows()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                } ?: break
                 val now = android.os.SystemClock.elapsedRealtime()
                 rate = snapshot.associate { task ->
                     val old = previous.put(task.id, task.bytes to now)
@@ -69,7 +79,8 @@ internal fun MediaPage(model: XenoViewModel, opacity: Float, settings: () -> Uni
                     DiagnosticLog.warn("媒体下载", "系统下载失败（状态 ${it.reason}）")
                 }
                 tasks = snapshot
-                delay(if (snapshot.any { !it.finished && !it.failed }) 1_000 else 2_500)
+                if (snapshot.none { !it.finished && !it.failed }) break
+                delay(1_000)
             }
         }
     }
@@ -98,8 +109,10 @@ internal fun MediaPage(model: XenoViewModel, opacity: Float, settings: () -> Uni
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
+                    } catch (failure: MediaInspectionException) {
+                        if (target == link) error = failure.message
                     } catch (_: Exception) {
-                        error = "无法解析。请检查链接是否允许访问并直接返回媒体文件。"
+                        if (target == link) error = "无法连接文件服务器或读取响应。"
                         DiagnosticLog.warn("媒体下载", "媒体链接解析失败")
                     } finally {
                         busy = false
@@ -136,6 +149,7 @@ internal fun MediaPage(model: XenoViewModel, opacity: Float, settings: () -> Uni
                     val added = withContext(Dispatchers.IO) { runCatching { store.queue(media, filename) }.isSuccess }
                     if (added) {
                         source = null
+                        revision++
                         model.notify("已加入系统下载队列")
                     } else {
                         DiagnosticLog.warn("媒体下载", "无法创建系统下载任务")
@@ -193,8 +207,10 @@ internal fun MediaPage(model: XenoViewModel, opacity: Float, settings: () -> Uni
             "${task.name} 将从 XenoBox 的下载记录中移除。", { leaving = null }) {
             scope.launch {
                 val removed = withContext(Dispatchers.IO) { runCatching { store.cancel(task.id) }.isSuccess }
-                if (removed) tasks = tasks.filter { it.id != task.id }
-                else model.notify("无法移除下载任务")
+                if (removed) {
+                    tasks = tasks.filter { it.id != task.id }
+                    revision++
+                } else model.notify("无法移除下载任务")
             }
         }
     }

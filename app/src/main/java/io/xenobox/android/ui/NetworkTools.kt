@@ -12,11 +12,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
 import io.xenobox.android.Latency
 import io.xenobox.android.XenoViewModel
 import io.xenobox.android.data.DeviceNetwork
 import io.xenobox.android.data.NetworkMeasurements
+import io.xenobox.android.data.IpRepository
+import io.xenobox.android.data.Lookup
+import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
@@ -34,22 +40,34 @@ internal fun ManualPalette(color: Int?, change: (Int?) -> Unit, opacity: Float) 
     }
 }
 
-private data class CheckResult(val name: String, val info: String, val okay: Boolean?)
+private data class NetworkCheck(val label: String, val source: String, val run: suspend () -> String?)
+private data class CheckResult(val info: String, val elapsed: Long, val okay: Boolean?)
 
 @Composable
 internal fun NetworkDiagnosticsPage(model: XenoViewModel, device: DeviceNetwork, latency: Latency,
     stunAddress: String, advanced: () -> Unit, opacity: Float) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val ipRepository = remember { IpRepository() }
     var task by remember { mutableStateOf<Job?>(null) }
     var results by remember { mutableStateOf<List<CheckResult>>(emptyList()) }
     var consent by remember { mutableStateOf(false) }
     var active by remember { mutableStateOf(false) }
-    val checks: List<Pair<String, suspend () -> String?>> = listOf(
-        "网络连接" to { check(device.online); device.label },
-        "DNS 解析" to NetworkMeasurements::dns,
-        "TCP 连接" to NetworkMeasurements::tcp,
-        "HTTPS 请求" to NetworkMeasurements::https,
-        "NAT 检测" to { if (stunAddress.isBlank()) null else NetworkMeasurements.nat(stunAddress) },
+    val checks = listOf(
+        NetworkCheck("网络连接", "Android ConnectivityManager") { check(device.online); device.label },
+        NetworkCheck("DNS 解析", NetworkMeasurements.Host, NetworkMeasurements::dns),
+        NetworkCheck("TCP 连接", NetworkMeasurements.Host, NetworkMeasurements::tcp),
+        NetworkCheck("HTTPS 请求", NetworkMeasurements.Host, NetworkMeasurements::https),
+        NetworkCheck("DNS 隐私", "Android LinkProperties") { NetworkMeasurements.privateDns(context) },
+        NetworkCheck("IPv6 连通性", "api6.ipify.org") {
+            when (val ipv6 = ipRepository.ipv6()) {
+                is Lookup.Found -> "已获得公网 IPv6 地址"
+                is Lookup.Failed -> throw java.io.IOException(ipv6.reason.label)
+            }
+        },
+        NetworkCheck("NAT 检测", "用户配置的 STUN 服务") {
+            stunAddress.takeIf(String::isNotBlank)?.let { NetworkMeasurements.nat(it) }
+        },
     )
     Panel(opacity) {
         Text(device.label, style = MaterialTheme.typography.headlineSmall)
@@ -68,11 +86,13 @@ internal fun NetworkDiagnosticsPage(model: XenoViewModel, device: DeviceNetwork,
         }
     }
     Panel(opacity) {
-        checks.forEachIndexed { index, (name, _) ->
+        checks.forEachIndexed { index, check ->
             val item = results.getOrNull(index)
             if (index > 0) HorizontalDivider()
-            ToolResult(name, item?.info ?: "待检查", item?.okay == false)
+            ToolResult(check.label, item?.info ?: if (active && index == results.size) "检查中…" else "待检查", item?.okay == false)
+            Supporting(if (item == null || item.okay == null) check.source else "${check.source} · ${item.elapsed} ms")
         }
+        Supporting("DNS 隐私显示 Android 为当前应用网络报告的私有 DNS 状态。VPN 自行处理的 DNS 和泄漏情况需要另行验证。")
     }
     Panel(opacity) {
         ToolResult("当前配置延迟", when (latency) {
@@ -83,25 +103,39 @@ internal fun NetworkDiagnosticsPage(model: XenoViewModel, device: DeviceNetwork,
         })
         TextButton(onClick = model::testConnection, enabled = latency != Latency.Running) { Text("测试当前配置") }
     }
-    if (consent) Confirm("开始网络诊断", "Cloudflare 与配置的 STUN 服务会看到连接的出口地址。", { consent = false }) {
+    if (consent) Confirm("开始网络诊断", "Cloudflare、ipify 与配置的 STUN 服务会看到连接的出口地址。", { consent = false }) {
         active = true
         results = emptyList()
         task = scope.launch {
             try {
                 for ((index, check) in checks.withIndex()) {
-                    val (name, operation) = check
+                    val start = SystemClock.elapsedRealtime()
                     val item = try {
-                        if (index > 0 && !device.online) CheckResult(name, "离线，未检查", null)
-                        else withTimeout(15_000) { operation() }.let {
-                            CheckResult(name, it ?: "未设置 STUN 服务器", if (it == null) null else true)
+                        val result = when {
+                            index > 0 && !device.online -> null
+                            else -> withTimeout(15_000) { check.run() }
                         }
+                        val skipped = when {
+                            !device.online -> "离线，未检查"
+                            index == checks.lastIndex -> "未设置 STUN 服务器"
+                            else -> "Android 未提供此网络的状态"
+                        }
+                        CheckResult(result ?: skipped, SystemClock.elapsedRealtime() - start, result?.let { true })
                     } catch (_: TimeoutCancellationException) {
-                        CheckResult(name, "请求超时", false)
+                        CheckResult("请求超时", SystemClock.elapsedRealtime() - start, false)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (error: Exception) {
-                        CheckResult(name, if (index == 0) "设备离线" else NetworkMeasurements.failure(error), false)
+                        val message = when (index) {
+                            0 -> "设备离线"
+                            5 -> error.message ?: "IPv6 检测失败"
+                            else -> NetworkMeasurements.failure(error)
+                        }
+                        CheckResult(message, SystemClock.elapsedRealtime() - start, false)
                     }
                     results = results + item
-                    if (item.okay == false) io.xenobox.android.data.DiagnosticLog.warn("网络诊断", "${item.name}：${item.info}")
+                    // STUN responses can contain endpoint information. Keep those details on this screen.
+                    if (item.okay == false) io.xenobox.android.data.DiagnosticLog.warn("网络诊断", "${check.label}失败 · ${item.elapsed} ms")
                 }
             } finally {
                 active = false
@@ -123,7 +157,7 @@ internal fun SpeedTestPage(opacity: Float) {
     var jitter by remember { mutableStateOf<Long?>(null) }
     // Updates originate from OkHttp threads and are collected in the composition.
     val readings = remember { kotlinx.coroutines.flow.MutableStateFlow(Triple(0L, 1L, 0L)) }
-    val reading by readings.collectAsState()
+    val reading by readings.collectAsStateWithLifecycle()
     val samples = remember { mutableStateListOf<Long>() }
     LaunchedEffect(reading) {
         if (busy && reading.first > 0) {

@@ -26,6 +26,7 @@ import org.json.JSONObject
 enum class LookupFailure(val label: String) {
     Offline("设备当前离线"), Timeout("请求超时"), RateLimited("请求受限，请稍后重试"),
     Unauthorized("服务拒绝 API 密钥或访问"), Unavailable("服务当前不可达或缺少此 IP 协议"),
+    Dns("无法解析查询服务器"), Tls("无法验证服务器的 TLS 连接"),
     InvalidResponse("数据无效或不完整")
 }
 
@@ -64,7 +65,7 @@ class IpRepository(
             return@coroutineScope IpReport(offline, offline, null, null, null, transport, time)
         }
         val v4 = async { lookup(Request.Builder().url(ipv4Endpoint).build()) { parseAddress(it, false) } }
-        val v6 = async { lookup(Request.Builder().url(ipv6Endpoint).build()) { parseAddress(it, true) } }
+        val v6 = async { ipv6() }
         val v4Result = v4.await()
         val address = (v4Result as? Lookup.Found)?.value ?: (v6.await() as? Lookup.Found)?.value
             ?: return@coroutineScope IpReport(v4Result, v6.await(), null, null, null, transport, time)
@@ -103,6 +104,9 @@ class IpRepository(
         IpReport(v4Result, v6.await(), address, metadata.await(), reputation.await(), transport, time)
     }
 
+    suspend fun ipv6(): Lookup<String> =
+        lookup(Request.Builder().url(ipv6Endpoint).build()) { parseAddress(it, true) }
+
     private fun parseAddress(data: JSONObject, ipv6: Boolean): String {
         val address = InetAddresses.forString(data.getString("ip"))
         if (ipv6 && address !is Inet6Address || !ipv6 && address !is Inet4Address ||
@@ -125,7 +129,9 @@ class IpRepository(
     } catch (_: InterruptedIOException) {
         Lookup.Failed(LookupFailure.Timeout)
     } catch (_: UnknownHostException) {
-        Lookup.Failed(LookupFailure.Unavailable)
+        Lookup.Failed(LookupFailure.Dns)
+    } catch (_: javax.net.ssl.SSLException) {
+        Lookup.Failed(LookupFailure.Tls)
     } catch (_: IOException) {
         Lookup.Failed(LookupFailure.Unavailable)
     } catch (_: JSONException) {

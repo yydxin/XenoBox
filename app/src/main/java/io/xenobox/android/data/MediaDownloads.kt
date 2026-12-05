@@ -13,12 +13,15 @@ import kotlinx.coroutines.runInterruptible
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 internal data class MediaSource(val url: String, val mime: String, val proposedName: String, val bytes: Long?)
 internal data class MediaTask(val id: Long, val name: String, val state: Int, val reason: Int, val bytes: Long, val total: Long) {
     val finished get() = state == DownloadManager.STATUS_SUCCESSFUL
     val failed get() = state == DownloadManager.STATUS_FAILED
 }
+
+internal class MediaInspectionException(message: String) : IOException(message)
 
 internal class MediaDownloads(private val context: Context) {
     private val manager = context.getSystemService(DownloadManager::class.java)
@@ -27,20 +30,42 @@ internal class MediaDownloads(private val context: Context) {
         .callTimeout(14, TimeUnit.SECONDS).build()
 
     suspend fun inspect(text: String): MediaSource = runInterruptible(Dispatchers.IO) {
-        val url = text.trim().toHttpUrlOrNull() ?: throw IOException("Invalid URL")
-        require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.fragment == null)
-        val request = Request.Builder().url(url).head().build()
-        probe.newCall(request).execute().use { response ->
-            check(response.isSuccessful) { "HTTP ${response.code}" }
-            val mime = response.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
-            require(mime.startsWith("video/") || mime.startsWith("audio/") || mime.startsWith("image/") && mime != "image/svg+xml")
-            val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime).orEmpty()
-            val shortName = sanitize(url.pathSegments.lastOrNull().orEmpty()).ifBlank { "xenobox-media" }
-            val name = if (shortName.substringAfterLast('.').length in 2..5 && '.' in shortName || extension.isEmpty())
-                shortName else "$shortName.$extension"
-            MediaSource(url.toString(), mime, name, response.header("Content-Length")?.toLongOrNull()?.takeIf { it >= 0L })
+        val url = text.trim().toHttpUrlOrNull()
+            ?: throw MediaInspectionException("请输入有效的 HTTPS 链接。")
+        if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() || url.fragment != null) {
+            throw MediaInspectionException("请使用不含登录信息或片段的 HTTPS 媒体直链。")
         }
+        val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
+        // Some origins only accept GET or omit headers in HEAD. Inspect headers and close without reading the file.
+        val head = probe.newCall(request.head().build()).execute().use { response ->
+            when {
+                response.isSuccessful -> response.mediaMime()?.let {
+                    it to response.header("Content-Length")?.toLongOrNull()?.takeIf { bytes -> bytes >= 0 }
+                }
+                response.code == 405 || response.code == 501 -> null
+                else -> throw MediaInspectionException("文件服务器返回 HTTP ${response.code}。")
+            }
+        }
+        val (mime, bytes) = head ?: probe.newCall(request.get().header("Range", "bytes=0-0").build()).execute()
+            .use { response ->
+                if (!response.isSuccessful) throw MediaInspectionException("文件服务器返回 HTTP ${response.code}。")
+                val format = response.mediaMime()
+                    ?: throw MediaInspectionException("链接未返回受支持的音频、视频或图片。")
+                val length = if (response.code == 206) response.header("Content-Range")?.substringAfterLast('/')
+                    else response.header("Content-Length")
+                format to length?.toLongOrNull()?.takeIf { it >= 0 }
+            }
+        val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime).orEmpty()
+        val shortName = sanitize(url.pathSegments.lastOrNull().orEmpty()).ifBlank { "xenobox-media" }
+        val hasExtension = '.' in shortName && shortName.substringAfterLast('.').length in 2..5
+        val name = if (hasExtension || extension.isEmpty()) shortName else "$shortName.$extension"
+        MediaSource(url.toString(), mime, name, bytes)
     }
+
+    private fun Response.mediaMime(): String? =
+        header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()?.takeIf {
+            it.startsWith("video/") || it.startsWith("audio/") || it.startsWith("image/") && it != "image/svg+xml"
+        }
 
     fun queue(source: MediaSource, requestedName: String): Long {
         val name = sanitize(requestedName).ifBlank { source.proposedName }

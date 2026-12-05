@@ -1,5 +1,8 @@
 package io.xenobox.android.data
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.os.Build
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -32,8 +35,12 @@ internal object NetworkMeasurements {
 
     suspend fun delaySamples(): List<Long> = List(5) {
         val start = System.nanoTime()
-        request(Request.Builder().url("https://$Host/__down?bytes=1").build()) {
+        request(Request.Builder().url("https://$Host/__down?bytes=1")
+            .header("Cache-Control", "no-cache").build()) {
             accept(it)
+            if ((it.body?.byteStream()?.read() ?: -1) == -1) {
+                throw IOException("Empty latency response")
+            }
             (System.nanoTime() - start) / 1_000_000L
         }
     }
@@ -99,15 +106,27 @@ internal object NetworkMeasurements {
         "HTTP ${it.code}"
     }
 
+    fun privateDns(context: Context): String? {
+        if (Build.VERSION.SDK_INT < 28) return null
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
+        val properties = manager.getLinkProperties(manager.activeNetwork) ?: return null
+        return when {
+            !properties.isPrivateDnsActive -> "Android 未报告此连接启用私有 DNS"
+            properties.privateDnsServerName != null -> "严格模式 · ${properties.privateDnsServerName}"
+            else -> "自动模式 · Android 报告私有 DNS 已启用"
+        }
+    }
+
     suspend fun nat(server: String) = runInterruptible(Dispatchers.IO) {
         val result = checkNotNull(Libcore.stunTest(server))
-        if (!result.success) throw IOException("STUN failed")
+        if (!result.success) throw StunFailure(result.text.orEmpty().take(400))
         result.text.orEmpty().take(500).ifBlank { "已收到 STUN 响应" }
     }
 
     fun failure(error: Exception): String = when (error) {
         is CancellationException -> throw error
         is SocketTimeoutException, is java.io.InterruptedIOException -> "请求超时"
+        is StunFailure -> error.message?.takeIf(String::isNotBlank) ?: "未收到可用的 STUN 响应"
         is UnknownHostException -> "无法解析服务器"
         is javax.net.ssl.SSLException -> "TLS 握手失败"
         is ProbeHttpException -> "HTTP ${error.status}"
@@ -139,6 +158,8 @@ internal object NetworkMeasurements {
                 }
             })
         }
+
+    private class StunFailure(message: String) : IOException(message)
 
     private class ProbeHttpException(val status: Int) : IOException()
 }
