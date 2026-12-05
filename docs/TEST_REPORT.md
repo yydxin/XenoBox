@@ -4,7 +4,7 @@
 
 - Linux x86_64 Cloud，Temurin JDK 21、Go 1.25.5、Android SDK 36、Build Tools 35.0.0、NDK 28.2.13676358、Gradle 8.13、AGP 8.12.3。Android 构建限制为 ARM64。
 - `./run lib core` 生成了包含 arm64-v8a 的 libcore AAR。用 `javap` 确认 JNI 暴露配置校验入口。
-- Android 源码验证点为 `4da1b365379fa41193dbbd09cd60380304122eba`。ARM64 的 `:app:testOssDebugUnitTest`、`:app:assembleOssDebug` 和 `:app:assembleOssDebugAndroidTest` 均通过。JVM 共 46 项，失败、错误及跳过均为 0。设备测试 APK 已编译。
+- Android 源码验证点为 `937ae15f9d6b699f12a3dff98b8aa884e777752e`。ARM64 的 `:app:testOssDebugUnitTest`、`:app:assembleOssDebug` 和 `:app:assembleOssDebugAndroidTest` 均通过。JVM 共 46 项，失败、错误及跳过均为 0。设备测试 APK 已编译。
 - `aapt` 核对包名为 `io.xenobox.android`、版本 0.2.6/8，ARM64，min SDK 23，target SDK 35。APK 中保留核心普通 Wi-Fi 状态权限，移除面板添加的粗略和精确定位权限。`apksigner` 验证了本机构建的 Debug 签名 v1/v2。
 - Go 宿主测试通过，覆盖现有注册表接受合法出站、拒绝无效 JSON 和拒绝未注册出站类型。
 - Cloud 手动端点检查获得 ipify IPv4 JSON、IPWhois 公开测试地址归属、Cloudflare 4,096 字节下载和上传 HTTP 200。此检查不等同应用端测速精度、原生 IPv6、Android VPN、STUN 或媒体下载测试。

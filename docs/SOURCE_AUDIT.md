@@ -5,7 +5,7 @@
 | 范围 | 当前基线 |
 | --- | --- |
 | 模块和版本 | Gradle 单模块 `:app`，包名 `io.xenobox.android`，版本 0.2.6，版本号 8。独立 Go `libcore` 及 Rust `rust/xenocore`，后者有命令行对拍夹具，未接入 APK。无 Git 子模块。 |
-| 工具链 | Gradle 8.13，AGP 8.12.3，Kotlin 和 Compose 编译插件 2.2.21，KSP 2.3.4，Material 3 1.5.0-alpha04，Navigation Compose 2.9.4。JDK 21，JVM 字节码 1.8，compile SDK 36，target 35，min 23，Build Tools 35.0.0，NDK 28.2.13676358。CI 用 Go 1.25.5，go.mod 声明 go 1.23.1 / toolchain 1.23.6。 |
+| 工具链 | Gradle 8.13，AGP 8.12.3，Kotlin 和 Compose 编译插件 2.2.21，KSP 2.3.4，Material 3 1.5.0-alpha04，Navigation Compose 2.9.4。当前 OSS 构建解析到 Compose UI 1.9.0 与 Animation 1.8.1。JDK 21，JVM 字节码 1.8，compile SDK 36，target 35，min 23，Build Tools 35.0.0，NDK 28.2.13676358。CI 用 Go 1.25.5，go.mod 声明 go 1.23.1 / toolchain 1.23.6。 |
 | 原生核心 | Go gomobile AAR 由 `./run lib core` 生成。构建脚本固定 sing-box、libneko 与 gomobile 的提交，前两者为同级目录。Go 注册表和 Android Bean 对照见 [协议兼容性](PROTOCOL_COMPATIBILITY.md)。 |
 | 数据及配置 | Room 配置库 v6，已导出 v1–v6，PublicDatabase 和临时偏好库为 v1。节点 Bean 支持旧 Kryo 与当前 JSON 双读。V2 DataStore 保留标题/壁纸/导航模糊、标签、STUN、别名等偏好。主题和壁纸、媒体下载 ID、应用分类分别复用三个 SharedPreferences 文件。 |
 | VPN 与后台 | Manifest 中 VPN 和代理位于 `:bg`，经原有 AIDL 绑定，BaseService 拥有前台通知、会话生命周期和状态。主进程包括应用观察、Coil 以及视觉订阅。订阅及原有周期任务复用上游调度。已有 Quick Settings Tile 和启动接收器。 |
