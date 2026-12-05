@@ -6,8 +6,12 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.v2Preferences by preferencesDataStore("xenobox_v2")
 
@@ -104,6 +108,97 @@ class V2Preferences(context: Context) {
         }
     }
 
+    private val speedHistoryKey = stringPreferencesKey("speed_history")
+    private val networkHistoryKey = stringPreferencesKey("network_check_history")
+    internal val speedHistory = store.data.map { readMeasurements(it[speedHistoryKey], SpeedResult::fromJson) }
+    internal val networkHistory = store.data.map { readMeasurements(it[networkHistoryKey], NetworkCheckSummary::fromJson) }
+
+    internal suspend fun recordSpeed(result: SpeedResult) = store.edit { values ->
+        val previous = readMeasurements(values[speedHistoryKey], SpeedResult::fromJson)
+        values[speedHistoryKey] = JSONArray((listOf(result) + previous).take(20).map(SpeedResult::json)).toString()
+    }
+
+    internal suspend fun recordNetworkCheck(result: NetworkCheckSummary) = store.edit { values ->
+        val previous = readMeasurements(values[networkHistoryKey], NetworkCheckSummary::fromJson)
+        values[networkHistoryKey] = JSONArray((listOf(result) + previous).take(20).map(NetworkCheckSummary::json)).toString()
+    }
+
+    private val favoritesKey = stringSetPreferencesKey("favorite_profile_ids")
+    private val subscriptionHistoryKey = stringPreferencesKey("subscription_update_history")
+    val favorites = store.data.map { prefs -> prefs[favoritesKey].orEmpty().mapNotNull(String::toLongOrNull).toSet() }
+    internal val subscriptionHistory = store.data.map { SubscriptionHistory.decode(it[subscriptionHistoryKey]) }
+
+    suspend fun toggleFavorite(profileId: Long) {
+        val id = profileId.toString()
+        store.edit {
+            val old = it[favoritesKey].orEmpty()
+            it[favoritesKey] = if (id in old) old - id else old + id
+        }
+    }
+
+    internal suspend fun recordSubscriptionUpdate(row: SubscriptionUpdate) {
+        store.edit {
+            val previous = SubscriptionHistory.decode(it[subscriptionHistoryKey])
+            val retained = (listOf(row) + previous).groupBy(SubscriptionUpdate::groupId)
+                .values.flatMap { records -> records.take(20) }.sortedByDescending(SubscriptionUpdate::time).take(150)
+            it[subscriptionHistoryKey] = SubscriptionHistory.encode(retained)
+        }
+    }
+
+    internal suspend fun exportProfilePreferences(): JSONObject {
+        val snapshot = store.data.first()
+        val names = JSONObject()
+        snapshot.asMap().forEach { (key, value) ->
+            val id = key.name.takeIf { it.startsWith("profile_name_") }?.substringAfterLast('_')?.toLongOrNull()
+            if (id != null && value is String) names.put(id.toString(), value)
+        }
+        return JSONObject().put("aliases", names).put("favorites", JSONArray(snapshot[favoritesKey].orEmpty().toList()))
+    }
+
+    internal suspend fun restoreProfilePreferences(snapshot: JSONObject?, allowedIds: Set<Long>) {
+        val names = snapshot?.optJSONObject("aliases")
+        val favorites = snapshot?.optJSONArray("favorites")
+        store.edit { values ->
+            values.asMap().keys.filter { it.name.startsWith("profile_name_") }.forEach { values.remove(it) }
+            for (id in allowedIds) {
+                val alias = names?.opt(id.toString()) as? String
+                if (!alias.isNullOrBlank() && alias.length <= 120) values[stringPreferencesKey("profile_name_$id")] = alias
+            }
+            val restored = if (favorites == null) emptySet() else (0 until favorites.length()).mapNotNull { index ->
+                favorites.optString(index).toLongOrNull()?.takeIf { it in allowedIds }?.toString()
+            }.toSet()
+            values[favoritesKey] = restored
+            values.remove(subscriptionHistoryKey)
+        }
+    }
+
+    private val visualBooleans get() = blurKeys.values + listOf(blurEnabledKey, legacyToolbarKey, hideNavigationLabelsKey)
+    private val visualFloats get() = blurStrengths.values + blurOpacities.values
+
+    internal suspend fun exportVisualSettings(): JSONObject {
+        val values = store.data.first()
+        return JSONObject().apply {
+            visualBooleans.forEach { key -> values[key]?.let { put(key.name, it) } }
+            visualFloats.forEach { key -> values[key]?.let { put(key.name, it.toDouble()) } }
+            values[manualColorKey]?.let { put(manualColorKey.name, it) }
+        }
+    }
+
+    internal suspend fun restoreVisualSettings(snapshot: JSONObject) {
+        store.edit { values ->
+            visualBooleans.forEach { key ->
+                val value = snapshot.opt(key.name) as? Boolean
+                if (value == null) values.remove(key) else values[key] = value
+            }
+            visualFloats.forEach { key ->
+                val value = snapshot.optDouble(key.name).toFloat().takeIf(Float::isFinite)
+                if (value == null) values.remove(key) else values[key] = value.coerceIn(0f, 1f)
+            }
+            val color = snapshot.opt(manualColorKey.name) as? Int
+            if (color == null) values.remove(manualColorKey) else values[manualColorKey] = color
+        }
+    }
+
     // RawUpdater keeps a profile's Room ID when its upstream display name still matches.
     suspend fun setAlias(profileId: Long, value: String) {
         val key = stringPreferencesKey("profile_name_$profileId")
@@ -112,16 +207,12 @@ class V2Preferences(context: Context) {
         }
     }
 
-    suspend fun removeAliases(profileIds: Set<Long>) {
+    suspend fun removeProfilePreferences(profileIds: Set<Long>) {
         if (profileIds.isEmpty()) return
         store.edit { prefs ->
             profileIds.forEach { prefs.remove(stringPreferencesKey("profile_name_$it")) }
+            prefs[favoritesKey] = prefs[favoritesKey].orEmpty() - profileIds.map(Long::toString).toSet()
         }
     }
 
-    suspend fun clearAliases() {
-        store.edit { values ->
-            values.asMap().keys.filter { it.name.startsWith("profile_name_") }.forEach { values.remove(it) }
-        }
-    }
 }

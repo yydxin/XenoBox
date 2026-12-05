@@ -29,7 +29,14 @@ import org.ini4j.Ini
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
-import org.yaml.snakeyaml.TypeDescription
+import org.yaml.snakeyaml.LoaderOptions
+import org.yaml.snakeyaml.DumperOptions
+import org.yaml.snakeyaml.representer.Representer
+import org.yaml.snakeyaml.constructor.SafeConstructor
+import io.xenobox.android.data.SubscriptionHistory
+import io.xenobox.android.data.SubscriptionUpdate
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.error.YAMLException
 import java.io.StringReader
@@ -216,6 +223,10 @@ object RawUpdater : GroupUpdater() {
             SagerDatabase.groupDao.updateGroup(latest)
         }
 
+        withContext(NonCancellable) {
+            SubscriptionHistory.record(app, SubscriptionUpdate(proxyGroup.id, System.currentTimeMillis(),
+                toInsert.size, toDelete.size, updated.size))
+        }
         userInterface?.onUpdateSuccess(
             proxyGroup, changed, added, updated, deleted, duplicate, byUser
         )
@@ -232,9 +243,9 @@ object RawUpdater : GroupUpdater() {
 
             try {
 
-                val yaml = Yaml().apply {
-                    addTypeDescription(TypeDescription(String::class.java, "str"))
-                }.loadAs(text, Map::class.java)
+                val limits = LoaderOptions().apply { maxAliasesForCollections = 50 }
+                val format = DumperOptions()
+                val yaml = Yaml(SafeConstructor(limits), Representer(format), format, limits).load<Map<*, *>>(text)
 
                 val globalClientFingerprint = yaml["global-client-fingerprint"]?.toString() ?: ""
 

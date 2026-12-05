@@ -33,9 +33,15 @@ internal object NetworkMeasurements {
     private val client = OkHttpClient.Builder().followRedirects(false).callTimeout(28, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS).writeTimeout(8, TimeUnit.SECONDS).build()
 
-    suspend fun delaySamples(): List<Long> = List(5) {
+    suspend fun delaySamples(): List<Long> {
+        // Exclude the warm-up request so connection establishment does not dominate the HTTPS jitter estimate.
+        timedPing()
+        return List(5) { timedPing() }
+    }
+
+    private suspend fun timedPing(): Long {
         val start = System.nanoTime()
-        request(Request.Builder().url("https://$Host/__down?bytes=1")
+        return request(Request.Builder().url("https://$Host/__down?bytes=1")
             .header("Cache-Control", "no-cache").build()) {
             accept(it)
             if ((it.body?.byteStream()?.read() ?: -1) == -1) {

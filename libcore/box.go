@@ -79,22 +79,34 @@ type BoxInstance struct {
 	pauseManager pause.Manager
 }
 
-func NewSingBoxInstance(config string, localTransport LocalDNSTransport) (b *BoxInstance, err error) {
-	defer device.DeferPanicToError("NewSingBoxInstance", func(err_ error) { err = err_ })
-
-	// create box context
-	ctx, cancel := context.WithCancel(context.Background())
+func configContext(ctx context.Context, localTransport LocalDNSTransport) context.Context {
 	ctx = box.Context(ctx,
 		nekoboxAndroidInboundRegistry(), nekoboxAndroidOutboundRegistry(), nekoboxAndroidEndpointRegistry(),
 		nekoboxAndroidDNSTransportRegistry(localTransport), nekoboxAndroidServiceRegistry(),
 	)
 	ctx = service.ContextWithDefaultRegistry(ctx)
 	service.MustRegister[platform.Interface](ctx, boxPlatformInterfaceInstance)
+	return ctx
+}
+
+// ValidateConfiguration checks the currently embedded Android registries without constructing or starting a service.
+func ValidateConfiguration(config string) (err error) {
+	defer device.DeferPanicToError("ValidateConfiguration", func(failure error) { err = failure })
+	var options option.Options
+	return options.UnmarshalJSONContext(configContext(context.Background(), nil), []byte(config))
+}
+
+func NewSingBoxInstance(config string, localTransport LocalDNSTransport) (b *BoxInstance, err error) {
+	defer device.DeferPanicToError("NewSingBoxInstance", func(err_ error) { err = err_ })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	ctx = configContext(ctx, localTransport)
 
 	// parse options
 	var options option.Options
 	err = options.UnmarshalJSONContext(ctx, []byte(config))
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("decode config: %v", err)
 	}
 

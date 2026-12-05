@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import io.nekohasekai.sagernet.GroupOrder
 import io.nekohasekai.sagernet.GroupType
 import io.nekohasekai.sagernet.SagerNet
+import io.nekohasekai.sagernet.bg.ServiceDiagnostics
 import io.nekohasekai.sagernet.bg.proto.UrlTest
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupManager
@@ -19,6 +20,8 @@ import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.internal.ChainBean
 import io.nekohasekai.sagernet.fmt.KryoConverters
 import io.nekohasekai.sagernet.fmt.toUniversalLink
+import io.nekohasekai.sagernet.fmt.buildConfig
+import libcore.Libcore
 import io.nekohasekai.sagernet.group.GroupUpdater
 import io.nekohasekai.sagernet.group.RawUpdater
 import io.nekohasekai.sagernet.ktx.Logs
@@ -68,6 +71,8 @@ sealed interface ConfigImport {
     data class Profiles(val beans: List<AbstractBean>) : ConfigImport
     data class Subscription(val group: ProxyGroup) : ConfigImport
 }
+
+internal data class ConfigurationCheck(val status: String, val message: String)
 
 enum class Removal { Clear, Duplicate, Failed }
 
@@ -180,6 +185,60 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
             }
         } catch (e: SubscriptionFoundException) {
             ConfigImport.Subscription(subscriptionLink(Uri.parse(e.link)))
+        }
+    }
+
+    internal suspend fun checkConfigurationText(text: String): ConfigurationCheck {
+        val imported = try {
+            parse(text)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return ConfigurationCheck("配置无效", "导入器无法识别此文本或订阅格式。")
+        }
+        return when (imported) {
+            is ConfigImport.Subscription ->
+                ConfigurationCheck("存在警告", "订阅链接格式有效。订阅内容需要在正常更新时检查。")
+            is ConfigImport.Profiles -> {
+                val beans = imported.beans
+                if (beans.isEmpty()) return ConfigurationCheck("配置无效", "导入器未识别出可用节点。")
+                val unique = beans.toSet().size
+                if (beans.size > 100) {
+                    return ConfigurationCheck("存在警告", "已解析 ${beans.size} 个节点，其中重复 ${beans.size - unique} 个。批量核心检查上限为 100 个。")
+                }
+                val results = beans.map { bean -> checkProfile(ProxyEntity().apply { putBean(bean) }) }
+                val invalid = results.count { it.status == "配置无效" }
+                val unverified = results.count { it.status == "无法判断" }
+                val duplicates = beans.size - unique
+                val status = when {
+                    invalid > 0 -> "配置无效"
+                    unverified > 0 || duplicates > 0 -> "存在警告"
+                    else -> "检查通过"
+                }
+                ConfigurationCheck(status, "已解析 ${beans.size} 个节点 · 无效 $invalid · 无法判断 $unverified · 重复 $duplicates。")
+            }
+        }
+    }
+
+    internal fun checkSavedConfiguration(id: Long): ConfigurationCheck =
+        profiles.getById(id)?.let(::checkProfile) ?: ConfigurationCheck("无法判断", "找不到当前配置。")
+
+    private fun checkProfile(profile: ProxyEntity): ConfigurationCheck {
+        return try {
+            val generated = buildConfig(profile, forTest = true)
+            Libcore.validateConfiguration(generated.config)
+            if (generated.externalIndex.any { it.chain.isNotEmpty() }) {
+                ConfigurationCheck("无法判断", "核心配置可解析。此节点依赖外部协议插件。")
+            } else {
+                ConfigurationCheck("检查通过", "当前核心可解析生成的配置。")
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            val details = ServiceDiagnostics.safeCoreDetails(failure.message.orEmpty()).ifBlank { failure.javaClass.simpleName }
+            ConfigurationCheck("配置无效", details)
+        } catch (_: LinkageError) {
+            ConfigurationCheck("无法判断", "核心验证接口不可用。")
         }
     }
 
@@ -300,6 +359,11 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
         ProfileManager.updateProfile(entity)
     }
 
+    suspend fun toggleFavorite(id: Long) {
+        requireNotNull(profiles.getById(id))
+        preferences.toggleFavorite(id)
+    }
+
     suspend fun renameProfile(id: Long, name: String) {
         require(name.length <= 120)
         requireNotNull(profiles.getById(id))
@@ -373,7 +437,7 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
         }
         withContext(NonCancellable) {
             try {
-                preferences.removeAliases(deleted.profileIds)
+                preferences.removeProfilePreferences(deleted.profileIds)
             } catch (error: IOException) {
                 Logs.w("Could not clear aliases for deleted group (${error.javaClass.simpleName})")
             }
@@ -408,7 +472,7 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
     suspend fun deleteProfile(id: Long) {
         val profile = requireNotNull(profiles.getById(id))
         ProfileManager.deleteProfile(profile.groupId, id)
-        preferences.setAlias(id, "")
+        preferences.removeProfilePreferences(setOf(id))
     }
 
     suspend fun setOrder(id: Long, order: Int) {
@@ -429,7 +493,7 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
             if (ids.isNotEmpty()) for (candidate in ids) profiles.deleteById(candidate)
         }
         if (DataStore.selectedProxy in ids) DataStore.selectedProxy = 0L
-        for (candidate in ids) preferences.setAlias(candidate, "")
+        preferences.removeProfilePreferences(ids.toSet())
         GroupManager.postReload(id)
         return ids.size
     }

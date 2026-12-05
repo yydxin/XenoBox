@@ -91,7 +91,7 @@ private enum class Detail(val title: String) {
     NetworkSettings("网络检测设置"), Media("媒体下载"), MediaSettings("下载设置"),
     About("关于 XenoBox"), Licenses("开源许可证"), Advanced("高级配置"), Data("数据管理"),
     Network("网络诊断"), Speed("网络测速"), Logs("运行日志"), Backup("本地备份"), Connections("活动连接"),
-    Power("自身资源与功耗"), Groups("分组管理"), Nodes("节点参数编辑"), Rules("路由规则"), Assets("规则资产")
+    Update("软件更新"), ConfigCheck("配置完整性检查"), Power("自身资源与功耗"), Groups("分组管理"), Nodes("节点参数编辑"), Rules("路由规则"), Assets("规则资产")
 }
 
 @Composable
@@ -310,6 +310,8 @@ fun XenoApp(
                                                                 ActionRow("运行日志", "查看 VPN 启动阶段及异常", opacity,
                                                                     icon = R.drawable.ic_baseline_bug_report_24) { open(Detail.Logs) }
                                                             }
+                                                            Detail.Update -> ReleasePage(openLink, opacity)
+                                                            Detail.ConfigCheck -> ConfigurationCheckPage(model, opacity)
                                                             Detail.Power -> PowerPage(thermalStatus, reduceBlur, opacity)
                                                             Detail.About -> AboutPage({ open(Detail.Licenses) }, openLink, opacity)
                                                             Detail.Licenses -> LicensesPage(openLink, opacity)
@@ -330,7 +332,7 @@ fun XenoApp(
                                                             Detail.NetworkSettings -> NetworkProbeSettings(model, stunAddress, opacity)
                                                             Detail.Media -> MediaPage(model, opacity) { open(Detail.MediaSettings) }
                                                             Detail.MediaSettings -> MediaSettingsPage(opacity, allowNotifications)
-                                                            Detail.Speed -> SpeedTestPage(opacity)
+                                                            Detail.Speed -> SpeedTestPage(model, opacity)
                                                             Detail.Apps, Detail.AppDetails, Detail.Logs -> Unit
                                                         }
                                                     }
@@ -576,6 +578,7 @@ private fun ToolsPage(open: (Detail) -> Unit, opacity: Float) {
                 Detail.Media to R.drawable.ic_device_data_usage,
                 Detail.Apps to R.drawable.ic_navigation_apps,
                 Detail.Logs to R.drawable.ic_baseline_bug_report_24,
+                Detail.ConfigCheck to R.drawable.ic_action_settings,
             ),
         )
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -589,7 +592,7 @@ private fun ToolsPage(open: (Detail) -> Unit, opacity: Float) {
                                 ActionRow(item.title, null, opacity, icon, sharedRoute = item.name) { open(item) }
                             }
                         }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -625,6 +628,7 @@ private fun SettingsPage(open: (Detail) -> Unit, openLink: (String) -> Unit, opa
     ), opacity)
     SettingsGroup("关于", listOf(
         item(Detail.About, R.drawable.ic_baseline_info_24, BuildConfig.VERSION_NAME),
+        item(Detail.Update, R.drawable.ic_baseline_update_24),
         item(Detail.Licenses, R.drawable.ic_action_copyright),
         SettingsItem("第三方项目声明", R.drawable.ic_action_description) {
             openLink("https://github.com/yydxin/XenoBox/blob/v${BuildConfig.VERSION_NAME}/THIRD_PARTY_NOTICES.md")

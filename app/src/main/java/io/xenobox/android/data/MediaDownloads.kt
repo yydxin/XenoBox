@@ -2,8 +2,11 @@ package io.xenobox.android.data
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.ContentValues
 import android.net.Uri
 import android.os.Environment
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.core.net.toUri
 import java.io.IOException
 import java.util.UUID
@@ -109,10 +112,35 @@ internal class MediaDownloads(private val context: Context) {
     }
 
     fun export(id: Long, destination: Uri) {
-        manager.openDownloadedFile(id).use { descriptor ->
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(android.os.ParcelFileDescriptor.dup(descriptor.fileDescriptor)).use { input ->
-                checkNotNull(context.contentResolver.openOutputStream(destination, "wt")).use { output -> input.copyTo(output) }
-            }
+        val descriptor = manager.openDownloadedFile(id)
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+            checkNotNull(context.contentResolver.openOutputStream(destination, "wt")).use { output -> input.copyTo(output) }
+        }
+    }
+
+    @RequiresApi(29)
+    fun saveToMediaLibrary(task: MediaTask) {
+        check(task.finished)
+        val mime = manager.getMimeTypeForDownloadedFile(task.id).orEmpty()
+        val (collection, directory) = when (mime.substringBefore('/')) {
+            "video" -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to Environment.DIRECTORY_MOVIES
+            "audio" -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to Environment.DIRECTORY_MUSIC
+            "image" -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to Environment.DIRECTORY_PICTURES
+            else -> throw IOException("Unsupported media format")
+        }
+        val resolver = context.contentResolver
+        val uri = checkNotNull(resolver.insert(collection, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, task.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "$directory/XenoBox")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }))
+        try {
+            export(task.id, uri)
+            check(resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1)
+        } catch (failure: Exception) {
+            resolver.delete(uri, null, null)
+            throw failure
         }
     }
 

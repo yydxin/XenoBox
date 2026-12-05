@@ -14,6 +14,10 @@ import io.nekohasekai.sagernet.fmt.trojan_go.TrojanGoBean
 import io.nekohasekai.sagernet.fmt.v2ray.StandardV2RayBean
 import io.nekohasekai.sagernet.fmt.v2ray.isTLS
 import io.nekohasekai.sagernet.ktx.*
+import io.nekohasekai.sagernet.bg.ServiceDiagnostics
+import io.xenobox.android.data.ConnectionErrorClassifier
+import io.xenobox.android.data.SubscriptionHistory
+import io.xenobox.android.data.SubscriptionUpdate
 import kotlinx.coroutines.*
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -38,10 +42,8 @@ abstract class GroupUpdater {
 
     protected suspend fun forceResolve(
         profiles: List<AbstractBean>, groupId: Long?
-    ) {
+    ) = coroutineScope {
         val ipv6Mode = DataStore.ipv6Mode
-        val lookupPool = newFixedThreadPoolContext(5, "DNS Lookup")
-        val lookupJobs = mutableListOf<Job>()
         val progress = Progress(profiles.size)
         if (groupId != null) {
             GroupUpdater.progress[groupId] = progress
@@ -57,17 +59,17 @@ abstract class GroupUpdater {
 
             if (profile.serverAddress.isIpAddress()) continue
 
-            lookupJobs.add(GlobalScope.launch(lookupPool) {
+            launch(lookupDispatcher) {
                 try {
+                    val network = SagerNet.underlyingNetwork
                     val results = if (
-                        SagerNet.underlyingNetwork != null &&
+                        network != null &&
                         DataStore.enableFakeDns &&
                         DataStore.serviceState.started &&
                         DataStore.serviceMode == Key.MODE_VPN
                     ) {
                         // FakeDNS
-                        SagerNet.underlyingNetwork!!
-                            .getAllByName(profile.serverAddress)
+                        network.getAllByName(profile.serverAddress)
                             .filterNotNull()
                     } else {
                         // System DNS is enough (when VPN connected, it uses v2ray-core)
@@ -75,18 +77,17 @@ abstract class GroupUpdater {
                     }
                     if (results.isEmpty()) error("empty response")
                     rewriteAddress(profile, results, ipv6First)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     Logs.d("Subscription DNS lookup failed (${e.javaClass.simpleName})")
                 }
                 if (groupId != null) {
-                    progress.progress++
+                    synchronized(progress) { progress.progress++ }
                     GroupManager.postReload(groupId)
                 }
-            })
+            }
         }
-
-        lookupJobs.joinAll()
-        lookupPool.close()
     }
 
     protected fun rewriteAddress(
@@ -121,6 +122,9 @@ abstract class GroupUpdater {
 
     companion object {
 
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private val lookupDispatcher = Dispatchers.IO.limitedParallelism(5)
+
         val updating = Collections.synchronizedSet<Long>(mutableSetOf())
         val progress = Collections.synchronizedMap<Long, Progress>(mutableMapOf())
 
@@ -146,7 +150,12 @@ abstract class GroupUpdater {
                 throw error
             } catch (error: Exception) {
                 Logs.w("Subscription update failed (${error.javaClass.simpleName})")
-                interaction?.onUpdateFailure(proxyGroup, app.getString(R.string.no_proxies_found_in_subscription))
+                val classification = ConnectionErrorClassifier.classify(error)
+                val recognized = ServiceDiagnostics.safeCoreDetails(error.message.orEmpty())
+                val reason = listOf(classification.title, error.javaClass.simpleName, recognized)
+                    .filter(String::isNotBlank).joinToString(" · ")
+                SubscriptionHistory.record(app, SubscriptionUpdate(proxyGroup.id, System.currentTimeMillis(), failure = reason))
+                interaction?.onUpdateFailure(proxyGroup, reason)
                 return false
             } finally {
                 withContext(NonCancellable) { finishUpdate(proxyGroup) }

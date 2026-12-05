@@ -14,16 +14,23 @@ import moe.matsuri.nb4a.utils.Util
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class BackupSelection(val configurations: Boolean = true, val rules: Boolean = true, val settings: Boolean = true) {
-    val any get() = configurations || rules || settings
+data class BackupSelection(
+    val configurations: Boolean = true,
+    val rules: Boolean = true,
+    val settings: Boolean = true,
+    val visuals: Boolean = false,
+) {
+    val any get() = configurations || rules || settings || visuals
 }
 
 object LocalBackupRepository {
     const val MaxFile = 16 * 1024 * 1024
 
-    fun export(selection: BackupSelection): String {
+    fun export(selection: BackupSelection): String = exportDocument(selection).toString(2)
+
+    fun exportDocument(selection: BackupSelection): JSONObject {
         require(selection.any)
-        val output = JSONObject().put("version", 1)
+        val output = JSONObject().put("version", 1).put("createdAt", System.currentTimeMillis())
         SagerDatabase.instance.runInTransaction {
             if (selection.configurations) {
                 output.put("profiles", encode(SagerDatabase.proxyDao.getAll()))
@@ -32,13 +39,14 @@ object LocalBackupRepository {
             if (selection.rules) output.put("rules", encode(SagerDatabase.rulesDao.allRules()))
         }
         if (selection.settings) output.put("settings", encode(PublicDatabase.kvPairDao.all()))
-        return output.toString(2)
+        return output
     }
 
     fun sections(backup: JSONObject): BackupSelection {
         require(backup.optInt("version") == 1)
         return BackupSelection(backup.optJSONArray("profiles") != null && backup.optJSONArray("groups") != null,
-            backup.optJSONArray("rules") != null, backup.optJSONArray("settings") != null).also { require(it.any) }
+            backup.optJSONArray("rules") != null, backup.optJSONArray("settings") != null,
+            backup.optJSONObject("xenoVisuals") != null).also { require(it.any) }
     }
 
     fun restore(backup: JSONObject, selection: BackupSelection) {
@@ -52,9 +60,13 @@ object LocalBackupRepository {
         if (profiles != null && groups != null) {
             val groupIds = groups.mapTo(HashSet()) { it.id }
             require(groupIds.size == groups.size && groups.count { it.ungrouped } <= 1)
+            require(groupIds.all { it > 0 })
             require(profiles.all { it.id > 0 && it.groupId in groupIds })
+            require(profiles.mapTo(HashSet()) { it.id }.size == profiles.size)
             profiles.forEach { it.requireBean() }
         }
+        if (rules != null) require(rules.mapTo(HashSet()) { it.id }.size == rules.size)
+        if (settings != null) require(settings.mapTo(HashSet()) { it.key }.size == settings.size)
         SagerDatabase.instance.runInTransaction {
             if (profiles != null && groups != null) {
                 SagerDatabase.proxyDao.reset()

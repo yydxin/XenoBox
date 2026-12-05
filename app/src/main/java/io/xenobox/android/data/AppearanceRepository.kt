@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 enum class ThemeMode(val title: String) {
     System("跟随系统"), Light("浅色"), Dark("深色")
@@ -50,6 +51,23 @@ class AppearanceRepository(private val context: Context) {
         )
     )
     val state = mutable.asStateFlow()
+
+    internal fun exportSettings() = mutable.value.let { current ->
+        JSONObject().put("theme", current.theme.name).put("dynamic", current.dynamicColor)
+            .put("wallpaperColor", current.wallpaperColor).put("brightness", current.brightness.toDouble())
+            .put("opacity", current.opacity.toDouble()).put("blur", current.blur.toDouble())
+    }
+
+    internal fun restoreSettings(settings: JSONObject) = update { current ->
+        current.copy(
+            theme = ThemeMode.entries.find { it.name == settings.optString("theme") } ?: current.theme,
+            dynamicColor = settings.optBoolean("dynamic", current.dynamicColor),
+            wallpaperColor = settings.optBoolean("wallpaperColor", current.wallpaperColor),
+            brightness = settings.optDouble("brightness", current.brightness.toDouble()).toFloat().coerceIn(.2f, 1f),
+            opacity = settings.optDouble("opacity", current.opacity.toDouble()).toFloat().coerceIn(.78f, 1f),
+            blur = settings.optDouble("blur", current.blur.toDouble()).toFloat().coerceIn(0f, 1f),
+        )
+    }
 
     @Synchronized
     fun update(transform: (Preferences) -> Preferences) {

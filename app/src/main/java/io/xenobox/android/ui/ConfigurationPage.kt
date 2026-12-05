@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,7 +63,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal enum class ConfigMenu { Add, More, Search, Manual, Order, Group, Share, Export }
+internal enum class ConfigMenu { Add, More, Search, Manual, Order, Group, Share, Export, History }
 
 @Composable
 internal fun ConfigurationPage(
@@ -77,6 +78,9 @@ internal fun ConfigurationPage(
     val exported by model.export.collectAsStateWithLifecycle()
     val removal by model.pendingRemoval.collectAsStateWithLifecycle()
     val subscriptionDeletion by model.pendingSubscriptionDeletion.collectAsStateWithLifecycle()
+    val favorites by model.v2Preferences.favorites.collectAsStateWithLifecycle(emptySet())
+    val history by model.v2Preferences.subscriptionHistory.collectAsStateWithLifecycle(emptyList())
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     var top by topMenu
     var groupMenu by rememberSaveable(groupId) { mutableStateOf<ConfigMenu?>(null) }
@@ -90,9 +94,10 @@ internal fun ConfigurationPage(
     var confirmUpdate by rememberSaveable { mutableStateOf(false) }
     var qr by remember { mutableStateOf<String?>(null) }
     val current = groups.firstOrNull { it.id == groupId }
-    val nodes = remember(current, query) {
+    val nodes = remember(current, query, favoritesOnly, favorites) {
         current?.nodes.orEmpty().filter {
-            it.id !in current?.subscriptionInfoIds.orEmpty() && (it.name.contains(query, true) || it.type.contains(query, true))
+            it.id !in current?.subscriptionInfoIds.orEmpty() &&
+                (!favoritesOnly || it.id in favorites) && (it.name.contains(query, true) || it.type.contains(query, true))
         }
     }
     val buttonEnabled = busy == null
@@ -130,6 +135,10 @@ internal fun ConfigurationPage(
                     "URL Test" to { top = null; current?.let { model.testGroup(it.id, true) }; Unit },
                     "清理测试结果" to { top = null; current?.let { model.clearGroupTests(it.id) }; Unit },
                     "清理不可用配置" to { top = null; current?.let { model.prepareRemoval(it.id, Removal.Failed) }; Unit },
+                    (if (favoritesOnly) "显示所有配置" else "只显示收藏") to {
+                        favoritesOnly = !favoritesOnly
+                        top = null
+                    },
                     "排序 ›" to { top = ConfigMenu.Order },
                 ), buttonEnabled)
                 ConfigMenu.Order -> InlineMenu(listOf(
@@ -198,7 +207,10 @@ internal fun ConfigurationPage(
                     }
                     when (groupMenu) {
                         ConfigMenu.Group -> InlineMenu(buildList {
-                            if (current.quota != null) add("分享订阅 ›" to { groupMenu = ConfigMenu.Share })
+                            if (current.quota != null) {
+                                add("分享订阅 ›" to { groupMenu = ConfigMenu.Share })
+                                add("更新记录" to { groupMenu = ConfigMenu.History })
+                            }
                             add("导出 ›" to { groupMenu = ConfigMenu.Export })
                             add("清空" to {
                                 groupMenu = null
@@ -209,6 +221,19 @@ internal fun ConfigurationPage(
                                 model.prepareSubscriptionDeletion(current.id)
                             })
                         }, buttonEnabled)
+                        ConfigMenu.History -> {
+                            val records = history.filter { it.groupId == current.id }
+                            Text("订阅更新记录", style = MaterialTheme.typography.titleMedium)
+                            if (records.isEmpty()) Supporting("暂无本地更新记录")
+                            for (record in records) {
+                                val date = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+                                    .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(record.time))
+                                Supporting(if (record.failure == null)
+                                    "$date · 新增 ${record.added} · 删除 ${record.removed} · 修改 ${record.modified}"
+                                else "$date · 失败 · ${record.failure}")
+                            }
+                            TextButton(onClick = { groupMenu = ConfigMenu.Group }) { Text("返回菜单") }
+                        }
                         ConfigMenu.Share, ConfigMenu.Export -> {
                             val share = groupMenu == ConfigMenu.Share
                             InlineMenu(listOf(
@@ -226,7 +251,7 @@ internal fun ConfigurationPage(
                 }
             }
             item(key = "nodes") {
-                Text("配置列表（${nodes.size}）", style = MaterialTheme.typography.titleMedium)
+                Text(if (favoritesOnly) "收藏（${nodes.size}）" else "配置列表（${nodes.size}）", style = MaterialTheme.typography.titleMedium)
                 if (nodes.isEmpty()) Supporting(if (query.isBlank()) "当前分组暂无配置" else "没有匹配的配置")
             }
             items(nodes, key = { it.id }) { node ->
@@ -247,11 +272,13 @@ internal fun ConfigurationPage(
                                 }).joinToString(" · "))
                             }
                         }
+                        if (node.id in favorites) Icon(Icons.Default.Star, "已收藏", tint = MaterialTheme.colorScheme.primary)
                         IconButton(shape = ContinuousCorners(18.dp), onClick = { nodeMenu = if (nodeMenu == node.id) null else node.id }) {
                             Icon(Icons.Default.MoreVert, "配置选项")
                         }
                     }
                     if (nodeMenu == node.id) InlineMenu(listOf(
+                        (if (node.id in favorites) "取消收藏" else "收藏") to { model.toggleFavorite(node.id); nodeMenu = null },
                         "自定义名称" to { rename = node; nodeMenu = null },
                         "删除" to { deletion = node; nodeMenu = null },
                     ), buttonEnabled)

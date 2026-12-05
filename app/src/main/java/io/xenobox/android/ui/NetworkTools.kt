@@ -19,6 +19,11 @@ import io.xenobox.android.Latency
 import io.xenobox.android.XenoViewModel
 import io.xenobox.android.data.DeviceNetwork
 import io.xenobox.android.data.NetworkMeasurements
+import io.xenobox.android.data.NetworkCheckSummary
+import io.xenobox.android.data.SpeedResult
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import io.xenobox.android.data.IpRepository
 import io.xenobox.android.data.Lookup
 import android.os.SystemClock
@@ -49,6 +54,7 @@ internal fun NetworkDiagnosticsPage(model: XenoViewModel, device: DeviceNetwork,
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val ipRepository = remember { IpRepository() }
+    val networkHistory by model.v2Preferences.networkHistory.collectAsStateWithLifecycle(emptyList())
     var task by remember { mutableStateOf<Job?>(null) }
     var results by remember { mutableStateOf<List<CheckResult>>(emptyList()) }
     var consent by remember { mutableStateOf(false) }
@@ -103,6 +109,12 @@ internal fun NetworkDiagnosticsPage(model: XenoViewModel, device: DeviceNetwork,
         })
         TextButton(onClick = model::testConnection, enabled = latency != Latency.Running) { Text("测试当前配置") }
     }
+    if (networkHistory.isNotEmpty()) Panel(opacity) {
+        Text("最近网络诊断", style = MaterialTheme.typography.titleMedium)
+        networkHistory.take(5).forEach { summary ->
+            Supporting("${measurementTime(summary.time)} · 通过 ${summary.passed} · 失败 ${summary.failed} · 未检查 ${summary.skipped}")
+        }
+    }
     if (consent) Confirm("开始网络诊断", "Cloudflare、ipify 与配置的 STUN 服务会看到连接的出口地址。", { consent = false }) {
         active = true
         results = emptyList()
@@ -137,6 +149,12 @@ internal fun NetworkDiagnosticsPage(model: XenoViewModel, device: DeviceNetwork,
                     // STUN responses can contain endpoint information. Keep those details on this screen.
                     if (item.okay == false) io.xenobox.android.data.DiagnosticLog.warn("网络诊断", "${check.label}失败 · ${item.elapsed} ms")
                 }
+                try {
+                    model.v2Preferences.recordNetworkCheck(NetworkCheckSummary(System.currentTimeMillis(),
+                        results.count { it.okay == true }, results.count { it.okay == false }, results.count { it.okay == null }))
+                } catch (_: java.io.IOException) {
+                    model.notify("无法保存诊断历史。")
+                }
             } finally {
                 active = false
             }
@@ -145,7 +163,8 @@ internal fun NetworkDiagnosticsPage(model: XenoViewModel, device: DeviceNetwork,
 }
 
 @Composable
-internal fun SpeedTestPage(opacity: Float) {
+internal fun SpeedTestPage(model: XenoViewModel, opacity: Float) {
+    val history by model.v2Preferences.speedHistory.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
     var task by remember { mutableStateOf<Job?>(null) }
     var stage by remember { mutableStateOf("等待测速") }
@@ -186,6 +205,12 @@ internal fun SpeedTestPage(opacity: Float) {
         ToolResult("延迟 / 抖动", if (latency == null) "—" else "$latency ms / $jitter ms")
         Supporting("Cloudflare 单连接采样，受链路、VPN、服务器及样本大小影响。")
     }
+    if (history.isNotEmpty()) Panel(opacity) {
+        Text("最近测速", style = MaterialTheme.typography.titleMedium)
+        history.take(5).forEach { result ->
+            Supporting("${measurementTime(result.time)} · ↓ ${speedText(result.download)} · ↑ ${speedText(result.upload)} · ${result.latency} ms")
+        }
+    }
     if (confirm) Confirm("开始测速", "Cloudflare 会收到连接的出口地址。预计消耗约 16 MB 数据。", { confirm = false }) {
         download = null
         upload = null
@@ -206,6 +231,12 @@ internal fun SpeedTestPage(opacity: Float) {
                 readings.value = Triple(0L, 1L, 0L)
                 upload = NetworkMeasurements.transfer(true) { done, total, rate -> readings.value = Triple(done, total, rate) }
                 stage = "测速完成"
+                try {
+                    model.v2Preferences.recordSpeed(SpeedResult(System.currentTimeMillis(), checkNotNull(download),
+                        checkNotNull(upload), checkNotNull(latency), checkNotNull(jitter)))
+                } catch (_: java.io.IOException) {
+                    model.notify("无法保存测速历史。")
+                }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 stage = "测速已取消"
                 throw error
@@ -260,6 +291,10 @@ internal fun ToolResult(label: String, value: String, error: Boolean = false) {
         }
     }
 }
+
+private val measurementDate = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+
+private fun measurementTime(millis: Long) = measurementDate.withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(millis))
 
 private fun speedText(rate: Long) = "%,.1f Mbps".format(rate * 8.0 / 1_000_000.0)
 

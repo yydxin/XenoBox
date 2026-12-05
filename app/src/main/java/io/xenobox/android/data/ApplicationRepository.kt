@@ -9,6 +9,7 @@ import androidx.core.content.edit
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.preference.PublicDatabase
 import java.util.UUID
+import org.json.JSONObject
 
 data class AppRouting(val enabled: Boolean, val exclude: Boolean, val packages: Set<String>)
 
@@ -79,6 +80,30 @@ class ApplicationRepository(private val context: Context) {
             changes.keys.forEach { key -> putString(key, previous[key] as? String) }
         }
         error("Unable to write app categories")
+    }
+
+    internal fun exportCategories(): JSONObject = synchronized(categoryLock) {
+        JSONObject(prefs.all.filterValues { it is String })
+    }
+
+    internal fun validateCategories(snapshot: JSONObject): Map<String, String> {
+        require(snapshot.length() <= 10_000)
+        val entries = snapshot.keys().asSequence().associateWith { snapshot.getString(it) }
+        val classifications = AppClassification(entries)
+        for ((key, value) in entries) {
+            if (key.startsWith(AppClassification.CUSTOM_PREFIX)) {
+                UUID.fromString(key.removePrefix(AppClassification.CUSTOM_PREFIX))
+                require(value.length in 1..32 && value.none(Char::isISOControl))
+            } else {
+                require(key.length in 1..255 && key.all { it.isLetterOrDigit() || it == '.' || it == '_' })
+                require(classifications.categoryFor(key) != null)
+            }
+        }
+        return entries
+    }
+
+    internal fun restoreCategories(entries: Map<String, String>) = synchronized(categoryLock) {
+        persistCategories(prefs.all.keys.associateWith { entries[it] } + entries)
     }
 
     fun countClassified(): Int = classification().countClassified()

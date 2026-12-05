@@ -1,6 +1,7 @@
 package io.xenobox.android.ui
 
 import android.app.DownloadManager
+import android.os.Build
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MediaPage(model: XenoViewModel, opacity: Float, settings: () -> Unit) {
     val context = LocalContext.current
@@ -43,6 +45,7 @@ internal fun MediaPage(model: XenoViewModel, opacity: Float, settings: () -> Uni
     var tasks by remember { mutableStateOf<List<MediaTask>>(emptyList()) }
     var leaving by remember { mutableStateOf<MediaTask?>(null) }
     var exporting by remember { mutableStateOf<Long?>(null) }
+    var savingToLibrary by remember { mutableStateOf<Long?>(null) }
     val failed = remember { mutableSetOf<Long>() }
     val previous = remember { mutableMapOf<Long, Pair<Long, Long>>() }
     var rate by remember { mutableStateOf<Map<Long, Long>>(emptyMap()) }
@@ -168,9 +171,24 @@ internal fun MediaPage(model: XenoViewModel, opacity: Float, settings: () -> Uni
                 HorizontalDivider()
                 Text(task.name, style = MaterialTheme.typography.bodyMedium)
                 when {
-                    task.finished -> Row {
+                    task.finished -> FlowRow {
                         TextButton(onClick = { exporting = task.id; export.launch(task.name) }) { Text("另存文件") }
-                        TextButton(onClick = { leaving = task }) { Text("删除") }
+                        if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = savingToLibrary == null, onClick = {
+                            savingToLibrary = task.id
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { store.saveToMediaLibrary(task) }
+                                    model.notify("已保存到 Android 媒体库")
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    model.notify("无法保存到媒体库")
+                                } finally {
+                                    savingToLibrary = null
+                                }
+                            }
+                        }) { Text("保存到媒体库") }
+                        TextButton(onClick = { leaving = task }, enabled = savingToLibrary != task.id) { Text("删除") }
                     }
                     task.failed -> {
                         Supporting("系统错误 ${task.reason}")

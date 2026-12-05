@@ -320,6 +320,13 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
         notify("节点参数已保存。")
     }
 
+    internal suspend fun checkConfigurationText(text: String) = configurations.checkConfigurationText(text)
+    internal fun checkSavedConfiguration(id: Long) = configurations.checkSavedConfiguration(id)
+
+    fun toggleFavorite(id: Long) = configurationTask("更新收藏") {
+        configurations.toggleFavorite(id)
+    }
+
     fun renameNode(id: Long, name: String) = configurationTask("更新名称") {
         configurations.renameProfile(id, name.trim())
     }
