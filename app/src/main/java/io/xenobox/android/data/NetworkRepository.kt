@@ -27,9 +27,11 @@ data class ConnectionStatus(
     val downloadRate: Long = 0L,
     /** Classified, user-facing failure text produced by [ConnectionErrorClassifier]. */
     val issue: String? = null,
-    /** Original unclassified failure text, kept for the diagnostics page and logs. */
+    /** Structural details from the service error, with credentials and addresses removed. */
     val issueDetail: String? = null,
     val commandPending: Boolean = false,
+    val issueAt: Long? = null,
+    val issueSource: String? = null,
 ) {
     val label: String
         get() = when (state) {
@@ -92,6 +94,8 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
         mutable.value = ConnectionStatus(
             issue = mutable.value.issue,
             issueDetail = mutable.value.issueDetail,
+            issueAt = mutable.value.issueAt,
+            issueSource = mutable.value.issueSource,
         )
     }
 
@@ -125,7 +129,10 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
     }
 
     internal fun reportFailure(stage: ServiceStage, error: Throwable) {
-        showIssue(ServiceDiagnostics.failure(context, stage, error))
+        val summary = ServiceDiagnostics.failure(context, stage, error)
+        val category = ConnectionErrorClassifier.classify(error)
+        val report = if (category.category == ConnectionErrorCategory.Unknown) ConnectionErrorClassifier.classify(summary) else category
+        publishIssue(report.display, ServiceDiagnostics.safeCoreDetails(error.message.orEmpty()), stage.label)
     }
 
     suspend fun testConnection(): Int = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -135,8 +142,12 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
     }
 
     fun showIssue(message: String) {
-        val (display, raw) = classifiedIssue(message)
-        mutable.value = mutable.value.copy(issue = display, issueDetail = raw)
+        val (display, details) = classifiedIssue(message)
+        publishIssue(display, details, "XenoBox")
+    }
+
+    private fun publishIssue(display: String, details: String, source: String) {
+        mutable.value = mutable.value.copy(issue = display, issueDetail = details, issueAt = System.currentTimeMillis(), issueSource = source)
     }
 
     private fun classifiedIssue(raw: String): Pair<String, String> {
@@ -147,7 +158,7 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
     }
 
     fun clearIssue() {
-        mutable.value = mutable.value.copy(issue = null, issueDetail = null)
+        mutable.value = mutable.value.copy(issue = null, issueDetail = null, issueAt = null, issueSource = null)
     }
 
     override fun stateChanged(state: BaseService.State, profileName: String?, msg: String?) {
@@ -158,24 +169,19 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
     private fun publishState(state: BaseService.State, profileName: String?, message: String?) {
         val previous = mutable.value
         val classified = message?.take(240)?.let(::classifiedIssue)
-        val issue = when {
-            classified != null -> classified.first
-            state == BaseService.State.Connecting || state.connected -> null
-            else -> previous.issue
-        }
-        val issueDetail = when {
-            classified != null -> classified.second
-            state == BaseService.State.Connecting || state.connected -> null
-            else -> previous.issueDetail
-        }
+        val retainIssue = !state.connected && state != BaseService.State.Connecting
+        val issue = classified?.first ?: previous.issue.takeIf { retainIssue }
+        val issueDetail = classified?.second ?: previous.issueDetail.takeIf { retainIssue }
+        val issueAt = if (classified != null) System.currentTimeMillis() else previous.issueAt.takeIf { retainIssue }
+        val source = if (classified != null) "网络服务" else previous.issueSource.takeIf { retainIssue }
         mutable.value = if (state.connected) {
             previous.copy(
                 state = state, profile = profileName, connectedAt = connectedAt(),
-                issue = issue, issueDetail = issueDetail,
+                issue = issue, issueDetail = issueDetail, issueAt = issueAt, issueSource = source,
             )
         } else {
             ConnectionStatus(
-                state, issue = issue, issueDetail = issueDetail,
+                state, issue = issue, issueDetail = issueDetail, issueAt = issueAt, issueSource = source,
                 commandPending = previous.commandPending,
             )
         }
@@ -213,6 +219,8 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
         mutable.value = ConnectionStatus(
             issue = previous.issue ?: fallback?.first,
             issueDetail = previous.issueDetail ?: fallback?.second,
+            issueAt = previous.issueAt ?: fallback?.let { System.currentTimeMillis() },
+            issueSource = previous.issueSource ?: fallback?.let { ServiceStage.Binder.label },
         )
     }
 

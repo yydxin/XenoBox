@@ -17,14 +17,18 @@ enum class ConnectionErrorCategory(val title: String, val suggestion: String) {
     Unreachable("节点无法连接", "请检查节点地址与端口，或切换网络后重试"),
     Timeout("连接超时", "请切换网络或更换节点后重试"),
     Auth("认证失败", "请检查节点的密码、UUID 等凭据是否正确"),
-    Config("配置有误", "请检查节点配置，或重新导入订阅"),
+    Config("配置格式有误", "请检查节点配置，或重新导入订阅"),
+    Required("缺少必要字段", "请检查配置是否包含所用协议的必填项"),
+    Protocol("不支持的协议或选项", "请核对当前核心与外部插件的支持范围"),
+    Offline("没有可用网络", "请检查当前网络连接"),
+    Permission("系统权限问题", "请检查 VPN 授权和 Android 系统权限"),
     Core("核心服务异常", "请重启应用，或查看运行日志确认原因"),
-    Unknown("连接失败", "请切换网络或更换节点后重试"),
+    Unknown("连接失败 · 原因未知", "请切换网络或更换节点后重试"),
 }
 
 /**
  * 分类结果。[display] 是给用户看的文案；[raw] 保留原始错误文本，
- * 供运行日志页 / 诊断页展开查看和 Logcat 输出。
+ * 供调用方分析。诊断页与日志在导出前使用结构化脱敏详情。
  */
 data class ClassifiedConnectionError(
     val category: ConnectionErrorCategory,
@@ -80,6 +84,18 @@ object ConnectionErrorClassifier {
             title = "尚未选择节点配置",
             suggestion = "请先在配置页选择一个节点",
         ),
+        Rule(ConnectionErrorCategory.Permission, listOf(
+            "permission denied", "securityexception", "operation not permitted", "vpn 授权失败",
+        )),
+        Rule(ConnectionErrorCategory.Required, listOf(
+            "missing required field", "required field", "missing field", "缺少必要字段",
+        )),
+        Rule(ConnectionErrorCategory.Protocol, listOf(
+            "unsupported protocol", "unknown outbound type", "unknown inbound type", "unknown endpoint type",
+        )),
+        Rule(ConnectionErrorCategory.Offline, listOf(
+            "network is unreachable", "network unavailable", "no network", "设备离线", "网络不可用",
+        )),
         Rule(
             ConnectionErrorCategory.Dns,
             listOf(
@@ -157,8 +173,10 @@ object ConnectionErrorClassifier {
                 is SSLException, is CertificateException ->
                     return result(ConnectionErrorCategory.Tls, raw)
 
-                is SocketTimeoutException ->
+                is SocketTimeoutException, is java.util.concurrent.TimeoutException ->
                     return result(ConnectionErrorCategory.Timeout, raw)
+
+                is SecurityException -> return result(ConnectionErrorCategory.Permission, raw)
 
                 is ConnectException, is NoRouteToHostException ->
                     return result(ConnectionErrorCategory.Unreachable, raw)
