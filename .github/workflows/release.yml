@@ -1,0 +1,80 @@
+name: XenoBox Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to build
+        type: string
+        default: develop/xenobox-quality
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      HAS_KEYSTORE: ${{ secrets.XENO_KEYSTORE_BASE64 != '' }}
+      XENO_KEYSTORE_PASSWORD: ${{ secrets.XENO_KEYSTORE_PASSWORD }}
+      XENO_KEY_ALIAS: androiddebugkey
+      XENO_KEY_PASSWORD: ${{ secrets.XENO_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.5'
+          cache-dependency-path: libcore/go.sum
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '13114758'
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358'
+      - name: Set NDK path
+        run: |
+          test -f "$ANDROID_HOME/ndk/28.2.13676358/source.properties"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Restore signing keystore
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.XENO_KEYSTORE_BASE64 }}
+        run: |
+          echo "XENO_KEYSTORE_PATH=$RUNNER_TEMP/xeno-signing.keystore" >> "$GITHUB_ENV"
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/xeno-signing.keystore"
+      - name: Build native core
+        env:
+          GOTOOLCHAIN: local
+        run: ./run lib core
+      - name: Compile and assemble Release APKs
+        run: ./gradlew --no-daemon --max-workers=3 -Pkotlin.compiler.execution.strategy=in-process :app:assembleOssRelease
+      - name: Upload signed Release APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: XenoBox-Release-APK
+          path: app/build/outputs/apk/oss/release/*.apk
+          if-no-files-found: error
+      - name: Read version
+        id: ver
+        run: echo "version=$(grep '^VERSION_NAME=' xenobox.properties | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+      - name: Publish Release APKs to a GitHub prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: "XenoBox ${{ steps.ver.outputs.version }} · 正式构建"
+          body: |
+            分支 ${{ inputs.ref }} · Release 构建（R8 优化，与正式版同一签名，可覆盖安装）。
+            本页由 CI 发布，与 Actions Artifacts 内容相同。
+          prerelease: true
+          fail_on_unmatched_files: true
+          files: app/build/outputs/apk/oss/release/*.apk
