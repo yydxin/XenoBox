@@ -139,15 +139,11 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
         mutable.value = mutable.value.copy(issue = display, issueDetail = raw)
     }
 
-    /**
-     * Classifies a raw failure message for display; the original text is kept in
-     * [ConnectionStatus.issueDetail] and written to Logcat so it stays available
-     * in the diagnostics page and the service diagnostic journal.
-     */
     private fun classifiedIssue(raw: String): Pair<String, String> {
         val classified = ConnectionErrorClassifier.classify(raw)
-        Log.w(TAG, "Connection issue [${classified.category.name}]: $raw")
-        return classified.display to raw
+        val detail = ServiceDiagnostics.safeCoreDetails(raw)
+        Log.w(TAG, "Connection issue [${classified.category.name}] $detail")
+        return classified.display to detail
     }
 
     fun clearIssue() {

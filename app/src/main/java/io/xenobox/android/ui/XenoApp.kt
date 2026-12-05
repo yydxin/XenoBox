@@ -7,6 +7,7 @@ package io.xenobox.android.ui
 
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.animateDpAsState
@@ -90,7 +91,7 @@ private enum class Detail(val title: String) {
     NetworkSettings("网络检测设置"), Media("媒体下载"), MediaSettings("下载设置"),
     About("关于 XenoBox"), Licenses("开源许可证"), Advanced("高级配置"), Data("数据管理"),
     Network("网络诊断"), Speed("网络测速"), Logs("运行日志"), Backup("本地备份"), Connections("活动连接"),
-    Groups("分组管理"), Nodes("节点参数编辑"), Rules("路由规则"), Assets("规则资产")
+    Power("自身资源与功耗"), Groups("分组管理"), Nodes("节点参数编辑"), Rules("路由规则"), Assets("规则资产")
 }
 
 @Composable
@@ -164,6 +165,8 @@ fun XenoApp(
 
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val visualsActive = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    val thermalStatus = rememberThermalStatus(visualsActive)
+    val reduceBlur = (thermalStatus ?: PowerManager.THERMAL_STATUS_NONE) >= PowerManager.THERMAL_STATUS_SEVERE
     XenoTheme(prefs, onBarsChanged, manualColor, visualsActive) {
         val colors = MaterialTheme.colorScheme
         val dark = LocalContentColor.current.luminance() > .5f
@@ -180,7 +183,7 @@ fun XenoApp(
         val pagePadding = PaddingValues(top = safeTop + HeaderTopMargin + HeaderHeight + 6.dp,
             bottom = safeBottom + NavigationBottomMargin + navHeight + 7.dp)
         val hardwareLimit = backdropRadius()
-        val limit = if (visualsActive) hardwareLimit else 0.dp
+        val limit = if (visualsActive && !reduceBlur) hardwareLimit else 0.dp
         val chrome = rememberHazeState()
         val wallpaper = rememberHazeState()
         val blurEnvironment = BackdropSettings(wallpaper, blur, limit)
@@ -307,6 +310,7 @@ fun XenoApp(
                                                                 ActionRow("运行日志", "查看 VPN 启动阶段及异常", opacity,
                                                                     icon = R.drawable.ic_baseline_bug_report_24) { open(Detail.Logs) }
                                                             }
+                                                            Detail.Power -> PowerPage(thermalStatus, reduceBlur, opacity)
                                                             Detail.About -> AboutPage({ open(Detail.Licenses) }, openLink, opacity)
                                                             Detail.Licenses -> LicensesPage(openLink, opacity)
                                                             Detail.Advanced -> AdvancedSettingsPage(model, opacity, { open(Detail.Apps) },
@@ -617,6 +621,7 @@ private fun SettingsPage(open: (Detail) -> Unit, openLink: (String) -> Unit, opa
         item(Detail.Privacy, R.drawable.ic_baseline_security_24),
         item(Detail.Diagnostics, R.drawable.ic_baseline_bug_report_24),
         item(Detail.Permissions, R.drawable.ic_baseline_vpn_key_24),
+        item(Detail.Power, R.drawable.ic_device_data_usage),
     ), opacity)
     SettingsGroup("关于", listOf(
         item(Detail.About, R.drawable.ic_baseline_info_24, BuildConfig.VERSION_NAME),

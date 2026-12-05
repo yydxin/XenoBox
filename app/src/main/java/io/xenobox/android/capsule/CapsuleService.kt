@@ -5,11 +5,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
@@ -17,6 +21,7 @@ import android.view.WindowManager
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import io.nekohasekai.sagernet.R
 import io.xenobox.android.XenoActivity
 import io.xenobox.android.XenoComponents
@@ -27,7 +32,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -38,6 +46,12 @@ class CapsuleService : Service() {
     private val appOps by lazy { getSystemService(AppOpsManager::class.java) }
     private var overlay: TextView? = null
     private var running = false
+    private val interactive = MutableStateFlow(true)
+    private val screenState = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            interactive.value = context.getSystemService(PowerManager::class.java).isInteractive
+        }
+    }
 
     private val permissionListener = AppOpsManager.OnOpChangedListener { _, _ ->
         scope.launch {
@@ -95,20 +109,28 @@ class CapsuleService : Service() {
 
         running = true
         appOps.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, packageName, permissionListener)
-        components.network.acquire(this)
+        interactive.value = getSystemService(PowerManager::class.java).isInteractive
+        ContextCompat.registerReceiver(this, screenState, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch {
-            combine(components.visible, components.appearance.state, components.network.status) { visible, prefs, status ->
-                Triple(visible, prefs.capsule, status)
-            }.collectLatest { (visible, enabled, status) ->
-                if (!enabled || !Settings.canDrawOverlays(this@CapsuleService)) {
+            val appVisible = combine(components.visible, interactive) { visible, screenOn -> visible || !screenOn }
+            val enabled = components.appearance.state.map { it.capsule }.distinctUntilChanged()
+            combine(appVisible, enabled, components.network.status) { hidden, capsuleEnabled, status ->
+                Triple(hidden, capsuleEnabled, status)
+            }.distinctUntilChanged().collectLatest { (hidden, capsuleEnabled, status) ->
+                if (!capsuleEnabled || !Settings.canDrawOverlays(this@CapsuleService)) {
                     removeOverlay()
                     stopSelf()
                     return@collectLatest
                 }
-                if (visible) {
-                    removeOverlay(animate = true)
+                if (hidden) {
+                    components.network.release(this@CapsuleService)
+                    removeOverlay(animate = interactive.value)
                     return@collectLatest
                 }
+                components.network.acquire(this@CapsuleService)
                 val view = overlay ?: showOverlay() ?: return@collectLatest
                 if (view.alpha < 1f) {
                     view.animate().withEndAction(null).alpha(1f).scaleX(1f).scaleY(1f).setDuration(360).start()
@@ -117,7 +139,9 @@ class CapsuleService : Service() {
                     val seconds = ((SystemClock.elapsedRealtime() - status.connectedAt) / 1000)
                         .coerceAtLeast(0L).takeIf { status.connectedAt != 0L } ?: 0L
                     val duration = String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-                    view.text = "${status.label}  ·  ↑ ${formatRate(status.uploadRate)}  ↓ ${formatRate(status.downloadRate)}  ·  $duration"
+                    val text = if (status.connectedAt == 0L) status.label
+                    else "${status.label}  ·  ↑ ${formatRate(status.uploadRate)}  ↓ ${formatRate(status.downloadRate)}  ·  $duration"
+                    if (!android.text.TextUtils.equals(view.text, text)) view.text = text
                     if (status.connectedAt == 0L) break
                     delay(1000)
                 } while (true)
@@ -195,6 +219,7 @@ class CapsuleService : Service() {
         scope.cancel()
         removeOverlay()
         if (running) {
+            unregisterReceiver(screenState)
             appOps.stopWatchingMode(permissionListener)
             components.network.release(this)
         }
