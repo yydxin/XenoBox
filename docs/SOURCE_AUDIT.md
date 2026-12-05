@@ -1,4 +1,25 @@
-# 原始源码审查
+# XenoBox 当前源码审计
+
+2026-12-05 核对 `yydxin/XenoBox`。基线是 `develop/0.2.6` 的 `b81d5960464b7b670e6ca35782483ddd7d574e87`，完整包含默认分支 `240e3795070f27fa30fca27f7abc03626669306e`。两个发行标签在同一默认分支提交上，构建版本以该开发基线的 `xenobox.properties` 为准。以下记录是修改前的情况。
+
+| 范围 | 当前基线 |
+| --- | --- |
+| 模块和版本 | Gradle 单模块 `:app`，包名 `io.xenobox.android`，版本 0.2.6，版本号 8。独立 Go `libcore` 及 Rust `rust/xenocore`，后者有命令行对拍夹具，未接入 APK。无 Git 子模块。 |
+| 工具链 | Gradle 8.13，AGP 8.12.3，Kotlin 和 Compose 编译插件 2.2.21，KSP 2.3.4，Material 3 1.5.0-alpha04，Navigation Compose 2.9.4。JDK 21，JVM 字节码 1.8，compile SDK 36，target 35，min 23，Build Tools 35.0.0，NDK 28.2.13676358。CI 用 Go 1.25.5，go.mod 声明 go 1.23.1 / toolchain 1.23.6。 |
+| 原生核心 | Go gomobile AAR 由 `./run lib core` 生成。构建脚本固定 sing-box、libneko 与 gomobile 的提交，前两者为同级目录。Go 注册表和 Android Bean 对照见 [协议兼容性](PROTOCOL_COMPATIBILITY.md)。 |
+| 数据及配置 | Room 配置库 v6，已导出 v1–v6，PublicDatabase 和临时偏好库 v1；节点 Bean 支持旧 Kryo 与当前 JSON 双读。V2 DataStore 保留标题/壁纸/导航模糊、标签、STUN、别名等偏好。主题和壁纸、媒体下载 ID、应用分类分别复用三个 SharedPreferences 文件。 |
+| VPN 与后台 | Manifest 中 VPN 和代理位于 `:bg`，经原有 AIDL 绑定，BaseService 拥有前台通知、会话生命周期和状态。主进程包括应用观察、Coil 以及视觉订阅。订阅及原有周期任务复用上游调度。已有 Quick Settings Tile 和启动接收器。 |
+| 视觉 | Compose 顶层页面为主页、配置、工具、设置。顶部双胶囊、底部悬浮胶囊和圆形纸飞机已经存在。页面以 Navigation Compose 的位移和淡入淡出转场。列表使用局部 `animateItem`，卡片使用自定义连续轮廓。 |
+| 模糊与壁纸 | 自定义 GraphicsLayer 从壁纸和内容取样，顶部和底部独立裁切，Android 12+ 使用 RenderEffect。壁纸使用 Coil 2.7.0 Compose/GIF 与同一 API 的图像效果，原固定解码请求为 1080×1920。基线模糊偏好有三个区域。 |
+| 工具 | IP 使用 ipify、IPWhois 和可选 AbuseIPDB。测速有实际 Cloudflare HTTP 下载上传、延迟、抖动和取消，结果在当前页面内。诊断有 Android 连通性、DNS、TCP、HTTPS、可选 Go STUN。媒体以 HTTPS HEAD 校验及系统 DownloadManager 为主。智能应用管理已读取真实 Launcher 应用、分类和分流，包含待取消的双 Wi-Fi 面板。 |
+| 双 Wi-Fi | 两张网络卡片、用途说明、ConnectivityManager 监听和 SSID 定位授权均为该界面专用。用途控件为只读。专用状态只在内存和 Compose 中，因此移除无需 Room 或偏好迁移。仍保留一般网络状态与 VPN 网络观察。 |
+| 日志与备份 | `DiagnosticLog` 读取核心日志尾部，结合后台 `ServiceDiagnostics` 日志并脱敏。已有连接失败分类和日志页。本地备份基线覆盖配置、分组、规则和选定网络设置，格式为明文 JSON。 |
+| 灵动胶囊 | 独立、可选的前台服务。需要 Android 悬浮窗权限，离开应用后显示，依赖服务真实状态与计时。窗口没有跨应用背景取样能力。 |
+| 测试与构建 | JUnit、MockWebServer、Rust parser duel、Room 迁移和 Compose UI 测试。GitHub Actions 可构建 OSS Debug、运行 JVM 测试，PR/手动模式另含 Lint 及 API 34 设备测试。源码检出不含生成的 AAR。 |
+
+原版与早期 XenoBox 审计保留在下方，版本数字仅用于对应历史节点。
+
+## 原始源码审查
 
 基线为 MatsuriDayo/NekoBoxForAndroid 的 `main` 提交 `5768494d8ae3c74a057bb6d46c0f8dc071b0d821`（1.4.2）。初始工作区为空，直接从上游检出。XenoBox 独立使用新的 Android 应用 ID。
 
