@@ -1,8 +1,14 @@
+@file:OptIn(
+    androidx.compose.animation.ExperimentalSharedTransitionApi::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+)
+
 package io.xenobox.android.ui
 
 import android.net.Uri
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
@@ -170,7 +176,7 @@ fun XenoApp(
         val safeBottom = with(density) { WindowInsets.safeDrawing.getBottom(this).toDp() }
         val labeledHeight = maxOf(LabeledNavigationHeight, CompactNavigationHeight + with(density) { 16.sp.toDp() })
         val navHeight by animateDpAsState(if (hideLabels) CompactNavigationHeight else labeledHeight,
-            tween(280), label = "导航栏高度")
+            MaterialTheme.motionScheme.fastSpatialSpec(), label = "导航栏高度")
         val pagePadding = PaddingValues(top = safeTop + HeaderTopMargin + HeaderHeight + 6.dp,
             bottom = safeBottom + NavigationBottomMargin + navHeight + 7.dp)
         val hardwareLimit = backdropRadius()
@@ -209,129 +215,122 @@ fun XenoApp(
                 ) {
                     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .nestedScroll(scroll), contentAlignment = Alignment.TopCenter) {
-                        NavHost(
-                            navController = nav,
-                            startDestination = Tab.Home.name,
-                            modifier = Modifier.fillMaxSize(),
-                            enterTransition = { fadeIn(tween(250)) + slideInHorizontally(tween(280)) { it.coerceAtMost(standardPageWidthPx) / 18 } },
-                            exitTransition = { fadeOut(tween(200)) },
-                            popEnterTransition = { fadeIn(tween(250)) + slideInHorizontally(tween(280)) { -it.coerceAtMost(standardPageWidthPx) / 18 } },
-                            popExitTransition = { fadeOut(tween(200)) + slideOutHorizontally(tween(260)) { it.coerceAtMost(standardPageWidthPx) / 14 } },
-                        ) {
-                            composable(Tab.Home.name) {
-                                NarrowPage {
-                                    ScrollPage {
-                                        HomePage(status, groups.firstOrNull { g -> g.nodes.any { it.id == selected } },
-                                            selected, usage, device, latency, opacity, toggleConnection,
-                                            model::testConnection, { switchTab(Tab.Config) }, { open(Detail.Apps) }, { open(Detail.Logs) })
-                                    }
-                                }
-                            }
-                            composable(Tab.Config.name) {
-                                NarrowPage {
-                                    ConfigurationPage(model, status, opacity, scanQr, importFile, exportFile, configMenu)
-                                }
-                            }
-                            composable(Tab.Tools.name) {
-                                NarrowPage {
-                                    ScrollPage {
-                                        ActionRow("媒体下载", "视频、音频与图片直链", opacity,
-                                            icon = R.drawable.ic_device_data_usage) { open(Detail.Media) }
-                                        val sections = listOf(
-                                            Detail.Ip to R.drawable.baseline_public_24,
-                                            Detail.Speed to R.drawable.ic_baseline_speed_24,
-                                            Detail.Network to R.drawable.ic_action_dns,
-                                            Detail.Apps to R.drawable.ic_navigation_apps,
-                                        )
-                                        sections.chunked(2).forEach { row ->
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                row.forEach { (item, icon) ->
-                                                    Box(Modifier.weight(1f)) {
-                                                        ActionRow(item.title, null, opacity, icon = icon) { open(item) }
-                                                    }
-                                                }
+                        SharedTransitionLayout(Modifier.fillMaxSize()) {
+                            CompositionLocalProvider(LocalSharedLayout provides this) {
+                                NavHost(
+                                    navController = nav,
+                                    startDestination = Tab.Home.name,
+                                    modifier = Modifier.fillMaxSize(),
+                                    enterTransition = { fadeIn(tween(250)) + slideInHorizontally(tween(280)) { it.coerceAtMost(standardPageWidthPx) / 18 } },
+                                    exitTransition = { fadeOut(tween(200)) },
+                                    popEnterTransition = { fadeIn(tween(250)) + slideInHorizontally(tween(280)) { -it.coerceAtMost(standardPageWidthPx) / 18 } },
+                                    popExitTransition = { fadeOut(tween(200)) + slideOutHorizontally(tween(260)) { it.coerceAtMost(standardPageWidthPx) / 14 } },
+                                ) {
+                                    composable(Tab.Home.name) {
+                                        NarrowPage {
+                                            ScrollPage {
+                                                HomePage(status, groups.firstOrNull { g -> g.nodes.any { it.id == selected } },
+                                                    selected, usage, device, latency, opacity, toggleConnection,
+                                                    model::testConnection, { switchTab(Tab.Config) }, { open(Detail.Apps) }, { open(Detail.Logs) })
                                             }
                                         }
-                                        ActionRow("运行日志", null, opacity, icon = R.drawable.ic_baseline_bug_report_24) { open(Detail.Logs) }
                                     }
-                                }
-                            }
-                            composable(Tab.Settings.name) {
-                                NarrowPage {
-                                    ScrollPage {
-                                        SettingsPage({ open(it) }, openLink, opacity)
+                                    composable(Tab.Config.name) {
+                                        NarrowPage {
+                                            ConfigurationPage(model, status, opacity, scanQr, importFile, exportFile, configMenu)
+                                        }
                                     }
-                                }
-                            }
-                            composable(Detail.Apps.name) {
-                                AppsPage(model, status.state.connected, Modifier.fillMaxSize(), opacity) { packageName ->
-                                    nav.navigate("${Detail.AppDetails.name}/${Uri.encode(packageName)}") { launchSingleTop = true }
-                                }
-                            }
-                            composable(
-                                "${Detail.AppDetails.name}/{packageName}",
-                                arguments = listOf(navArgument("packageName") { type = NavType.StringType }),
-                            ) { appEntry ->
-                                NarrowPage {
-                                    AppDetailsPage(model, appEntry.arguments?.getString("packageName").orEmpty(),
-                                        status.state.connected, opacity)
-                                }
-                            }
-                            Detail.entries.filter { it != Detail.Apps && it != Detail.AppDetails }.forEach { screen ->
-                                composable(screen.name) {
-                                    NarrowPage {
-                                        if (screen == Detail.Logs) {
-                                            ServiceLogPage(model, opacity)
-                                        } else ScrollPage {
-                                            when (screen) {
-                                                Detail.Ip -> IpPage(model, opacity) { open(Detail.IpSettings) }
-                                                Detail.Wallpaper -> WallpaperPage(model, wallpaperPrefs, opacity, pickPhoto, wallpaperBlur, wall.opacity)
-                                                Detail.Appearance -> {
-                                                    AppearancePage(model, prefs, opacity)
-                                                    SettingsGroup("背景与导航", listOf(
-                                                        SettingsItem("背景与模糊", R.drawable.ic_baseline_texture_24) { open(Detail.Blur) },
-                                                        SettingsItem("导航栏个性化", R.drawable.baseline_widgets_24) { open(Detail.Navigation) },
-                                                    ), opacity)
-                                                    ManualPalette(manualColor, model::setManualColor, opacity)
+                                    composable(Tab.Tools.name) {
+                                        CompositionLocalProvider(LocalDestinationVisibility provides this) {
+                                            NarrowPage(maxWidth = 900.dp) {
+                                                ScrollPage { ToolsPage(::open, opacity) }
+                                            }
+                                        }
+                                    }
+                                    composable(Tab.Settings.name) {
+                                        CompositionLocalProvider(LocalDestinationVisibility provides this) {
+                                            NarrowPage(maxWidth = 720.dp) {
+                                                ScrollPage { SettingsPage(::open, openLink, opacity) }
+                                            }
+                                        }
+                                    }
+                                    composable(Detail.Apps.name) {
+                                        CompositionLocalProvider(LocalDestinationVisibility provides this) {
+                                            val container = Modifier.fillMaxSize().destinationBounds(Detail.Apps.name, ContinuousCorners(26.dp))
+                                            AppsPage(model, status.state.connected, container, opacity) { packageName ->
+                                                nav.navigate("${Detail.AppDetails.name}/${Uri.encode(packageName)}") { launchSingleTop = true }
+                                            }
+                                        }
+                                    }
+                                    composable(
+                                        "${Detail.AppDetails.name}/{packageName}",
+                                        arguments = listOf(navArgument("packageName") { type = NavType.StringType }),
+                                    ) { appEntry ->
+                                        NarrowPage {
+                                            AppDetailsPage(model, appEntry.arguments?.getString("packageName").orEmpty(),
+                                                status.state.connected, opacity)
+                                        }
+                                    }
+                                    Detail.entries.filter { it != Detail.Apps && it != Detail.AppDetails }.forEach { screen ->
+                                        composable(screen.name) {
+                                            CompositionLocalProvider(LocalDestinationVisibility provides this) {
+                                                val container = Modifier.destinationBounds(screen.name, ContinuousCorners(26.dp))
+                                                NarrowPage(modifier = container, maxWidth = 720.dp) {
+                                                    if (screen == Detail.Logs) {
+                                                        ServiceLogPage(model, opacity)
+                                                    } else ScrollPage {
+                                                        when (screen) {
+                                                            Detail.Ip -> IpPage(model, opacity) { open(Detail.IpSettings) }
+                                                            Detail.Wallpaper -> WallpaperPage(model, wallpaperPrefs, opacity, pickPhoto, wallpaperBlur, wall.opacity)
+                                                            Detail.Appearance -> {
+                                                                AppearancePage(model, prefs, opacity)
+                                                                SettingsGroup("背景与导航", listOf(
+                                                                    SettingsItem("背景与模糊", R.drawable.ic_baseline_texture_24, sharedRoute = Detail.Blur.name) { open(Detail.Blur) },
+                                                                    SettingsItem("导航栏个性化", R.drawable.baseline_widgets_24, sharedRoute = Detail.Navigation.name) { open(Detail.Navigation) },
+                                                                ), opacity)
+                                                                ManualPalette(manualColor, model::setManualColor, opacity)
+                                                            }
+                                                            Detail.Blur -> BlurOptions(model, wallpaperPrefs, blur, hardwareLimit > 0.dp, opacity)
+                                                            Detail.Navigation -> NavigationOptions(model, wallpaperPrefs, hideLabels, blur, wallpaperBlur,
+                                                                limit, navHeight, labeledHeight, opacity)
+                                                            Detail.Permissions -> PermissionsPage(prefs, allowNotifications, openSystemPermissions,
+                                                                { open(Detail.Capsule) }, opacity)
+                                                            Detail.Capsule -> CapsulePage(prefs, setCapsule, allowNotifications, opacity)
+                                                            Detail.IpSettings -> IpSettings(model, prefs, openLink, opacity)
+                                                            Detail.Privacy -> {
+                                                                PrivacyPage(opacity)
+                                                                ActionRow("IP 检测设置", null, opacity) { open(Detail.IpSettings) }
+                                                                ActionRow("通知权限", null, opacity, action = allowNotifications)
+                                                            }
+                                                            Detail.Diagnostics -> {
+                                                                DiagnosticsPage(model, status, device, groups.sumOf { it.nodes.size }, opacity)
+                                                                ActionRow("运行日志", "查看 VPN 启动阶段及异常", opacity,
+                                                                    icon = R.drawable.ic_baseline_bug_report_24) { open(Detail.Logs) }
+                                                            }
+                                                            Detail.About -> AboutPage({ open(Detail.Licenses) }, openLink, opacity)
+                                                            Detail.Licenses -> LicensesPage(openLink, opacity)
+                                                            Detail.Advanced -> AdvancedSettingsPage(model, opacity, { open(Detail.Apps) },
+                                                                { open(Detail.Groups) }, { open(Detail.Nodes) }, { open(Detail.Rules) })
+                                                            Detail.Groups -> GroupSettings(model, opacity)
+                                                            Detail.Nodes -> NodeSettings(model, opacity)
+                                                            Detail.Rules -> RuleSettings(model, opacity) { open(Detail.Assets) }
+                                                            Detail.Assets -> RuleAssetsPage(model, opacity)
+                                                            Detail.Data -> {
+                                                                ActionRow("本地备份", "导出或恢复配置、规则及网络设置", opacity) { open(Detail.Backup) }
+                                                                ActionRow("活动连接", "读取本机 Clash API 的连接快照", opacity) { open(Detail.Connections) }
+                                                                StatsPage(status, usage, { model.clearHistory() }, opacity)
+                                                            }
+                                                            Detail.Backup -> BackupPage(model, opacity)
+                                                            Detail.Connections -> ActiveConnectionsPage(status, opacity)
+                                                            Detail.Network -> NetworkDiagnosticsPage(model, device, latency, stunAddress, { open(Detail.NetworkSettings) }, opacity)
+                                                            Detail.NetworkSettings -> NetworkProbeSettings(model, stunAddress, opacity)
+                                                            Detail.Media -> MediaPage(model, opacity) { open(Detail.MediaSettings) }
+                                                            Detail.MediaSettings -> MediaSettingsPage(opacity, allowNotifications)
+                                                            Detail.Speed -> SpeedTestPage(opacity)
+                                                            Detail.Apps, Detail.AppDetails, Detail.Logs -> Unit
+                                                        }
+                                                    }
                                                 }
-                                                Detail.Blur -> BlurOptions(model, wallpaperPrefs, blur, hardwareLimit > 0.dp, opacity)
-                                                Detail.Navigation -> NavigationOptions(model, wallpaperPrefs, hideLabels, blur, wallpaperBlur,
-                                                    limit, navHeight, labeledHeight, opacity)
-                                                Detail.Permissions -> PermissionsPage(prefs, allowNotifications, openSystemPermissions,
-                                                    { open(Detail.Capsule) }, opacity)
-                                                Detail.Capsule -> CapsulePage(prefs, setCapsule, allowNotifications, opacity)
-                                                Detail.IpSettings -> IpSettings(model, prefs, openLink, opacity)
-                                                Detail.Privacy -> {
-                                                    PrivacyPage(opacity)
-                                                    ActionRow("IP 检测设置", null, opacity) { open(Detail.IpSettings) }
-                                                    ActionRow("通知权限", null, opacity, action = allowNotifications)
-                                                }
-                                                Detail.Diagnostics -> {
-                                                    DiagnosticsPage(model, status, device, groups.sumOf { it.nodes.size }, opacity)
-                                                    ActionRow("运行日志", "查看 VPN 启动阶段及异常", opacity,
-                                                        icon = R.drawable.ic_baseline_bug_report_24) { open(Detail.Logs) }
-                                                }
-                                                Detail.About -> AboutPage({ open(Detail.Licenses) }, openLink, opacity)
-                                                Detail.Licenses -> LicensesPage(openLink, opacity)
-                                                Detail.Advanced -> AdvancedSettingsPage(model, opacity, { open(Detail.Apps) },
-                                                    { open(Detail.Groups) }, { open(Detail.Nodes) }, { open(Detail.Rules) })
-                                                Detail.Groups -> GroupSettings(model, opacity)
-                                                Detail.Nodes -> NodeSettings(model, opacity)
-                                                Detail.Rules -> RuleSettings(model, opacity) { open(Detail.Assets) }
-                                                Detail.Assets -> RuleAssetsPage(model, opacity)
-                                                Detail.Data -> {
-                                                    ActionRow("本地备份", "导出或恢复配置、规则及网络设置", opacity) { open(Detail.Backup) }
-                                                    ActionRow("活动连接", "读取本机 Clash API 的连接快照", opacity) { open(Detail.Connections) }
-                                                    StatsPage(status, usage, { model.clearHistory() }, opacity)
-                                                }
-                                                Detail.Backup -> BackupPage(model, opacity)
-                                                Detail.Connections -> ActiveConnectionsPage(status, opacity)
-                                                Detail.Network -> NetworkDiagnosticsPage(model, device, latency, stunAddress, { open(Detail.NetworkSettings) }, opacity)
-                                                Detail.NetworkSettings -> NetworkProbeSettings(model, stunAddress, opacity)
-                                                Detail.Media -> MediaPage(model, opacity) { open(Detail.MediaSettings) }
-                                                Detail.MediaSettings -> MediaSettingsPage(opacity, allowNotifications)
-                                                Detail.Speed -> SpeedTestPage(opacity)
-                                                Detail.Apps, Detail.AppDetails, Detail.Logs -> Unit
                                             }
                                         }
                                     }
@@ -369,9 +368,13 @@ fun XenoApp(
 }
 
 @Composable
-private fun NarrowPage(content: @Composable () -> Unit) {
+private fun NarrowPage(
+    modifier: Modifier = Modifier,
+    maxWidth: androidx.compose.ui.unit.Dp = 460.dp,
+    content: @Composable () -> Unit,
+) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.widthIn(max = 460.dp).fillMaxSize()) { content() }
+        Box(Modifier.widthIn(max = maxWidth).fillMaxSize().then(modifier)) { content() }
     }
 }
 
@@ -472,12 +475,22 @@ private fun HomePage(
 }
 
 @Composable
-internal fun ActionRow(title: String, summary: String?, opacity: Float, icon: Int? = null, action: () -> Unit) {
+internal fun ActionRow(
+    title: String,
+    summary: String?,
+    opacity: Float,
+    icon: Int? = null,
+    sharedRoute: String? = null,
+    action: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = ContinuousCorners(28.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = opacity),
-        shape = ContinuousCorners(28.dp),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxWidth().destinationBounds(sharedRoute, shape).clip(shape)
+            .frostedSurface(LocalBackdrop.current, LocalCardBlurTarget.current, colors.background, colors.surface, opacity),
+        color = Color.Transparent,
+        shape = shape,
+        contentColor = colors.onSurface,
         onClick = action,
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -546,9 +559,44 @@ private fun StatsPage(status: ConnectionStatus, usage: UsageSummary?, clear: () 
 }
 
 @Composable
+private fun ToolsPage(open: (Detail) -> Unit, opacity: Float) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 620.dp) 3 else 2
+        val groups = listOf(
+            "网络工具" to listOf(
+                Detail.Ip to R.drawable.baseline_public_24,
+                Detail.Speed to R.drawable.ic_baseline_speed_24,
+                Detail.Network to R.drawable.ic_action_dns,
+            ),
+            "实用工具" to listOf(
+                Detail.Media to R.drawable.ic_device_data_usage,
+                Detail.Apps to R.drawable.ic_navigation_apps,
+                Detail.Logs to R.drawable.ic_baseline_bug_report_24,
+            ),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            groups.forEach { (title, tools) ->
+                Text(title, Modifier.padding(start = 12.dp, top = 4.dp),
+                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                tools.chunked(columns).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { (item, icon) ->
+                            Box(Modifier.weight(1f)) {
+                                ActionRow(item.title, null, opacity, icon, sharedRoute = item.name) { open(item) }
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsPage(open: (Detail) -> Unit, openLink: (String) -> Unit, opacity: Float) {
     fun item(page: Detail, icon: Int, summary: String? = null) =
-        SettingsItem(page.title, icon, summary) { open(page) }
+        SettingsItem(page.title, icon, summary, sharedRoute = page.name) { open(page) }
 
     SettingsGroup("个性化", listOf(
         item(Detail.Appearance, R.drawable.ic_baseline_color_lens_24),

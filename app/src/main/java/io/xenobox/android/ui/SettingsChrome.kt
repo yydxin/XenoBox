@@ -49,6 +49,7 @@ internal data class SettingsItem(
     val title: String,
     @DrawableRes val icon: Int,
     val summary: String? = null,
+    val sharedRoute: String? = null,
     val action: () -> Unit,
 )
 
@@ -68,7 +69,7 @@ internal fun SettingsGroup(title: String, items: List<SettingsItem>, opacity: Fl
             val scale by animateFloatAsState(if (pressed) .89f else 1f,
                 spring(dampingRatio = .66f, stiffness = 490f), label = "设置项按压")
             Surface(shape = shape, color = Color.Transparent, contentColor = colors.onSurface,
-                modifier = Modifier.fillMaxWidth().clip(shape)
+                modifier = Modifier.fillMaxWidth().destinationBounds(item.sharedRoute, shape).clip(shape)
                     .frostedSurface(LocalBackdrop.current, BlurTarget.Settings, colors.background, colors.surfaceContainer, opacity)) {
                 Row(
                     Modifier.clip(shape).clickable(interactions, ripple(), onClick = item.action)

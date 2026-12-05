@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package io.xenobox.android.ui
 
 import androidx.compose.animation.AnimatedContent
@@ -86,17 +88,18 @@ internal fun FloatingHeader(
     maxContentWidth: Dp = 460.dp,
 ) {
     val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val fallbackOpacity by animateFloatAsState(if (scrolled) .91f else .82f, tween(230), label = "顶部胶囊背景")
     Box(modifier.fillMaxWidth()
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
         .padding(horizontal = 16.dp).padding(top = HeaderTopMargin), contentAlignment = Alignment.TopCenter) {
         BoxWithConstraints(Modifier.widthIn(max = maxContentWidth).fillMaxWidth().height(HeaderHeight)) {
-            val actionWidth by animateDpAsState(if (configuration) 144.dp else HeaderHeight, tween(240),
+            val actionWidth by animateDpAsState(if (configuration) 144.dp else HeaderHeight, motion.fastSpatialSpec(),
                 label = "顶部操作宽度")
             val titleLimit = (maxWidth - actionWidth - 10.dp).coerceAtLeast(1.dp)
             ChromeCapsule(backdrop, BlurTarget.Title, fallbackOpacity,
                 Modifier.align(Alignment.CenterStart).widthIn(max = titleLimit).height(HeaderHeight)
-                    .animateContentSize(tween(240), alignment = Alignment.CenterStart)) {
+                    .animateContentSize(motion.fastSpatialSpec(), alignment = Alignment.CenterStart)) {
                 AnimatedContent(HeaderTitle(title, brand, back != null), transitionSpec = {
                     fadeIn(tween(180)) togetherWith fadeOut(tween(110))
                 }, label = "悬浮标题") { page ->
@@ -157,12 +160,13 @@ internal fun FloatingNavigation(
     preview: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         ChromeCapsule(backdrop, BlurTarget.Navigation, .88f, Modifier.widthIn(max = 414.dp).fillMaxWidth().height(height)) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val edge = 4.dp
                 val slot = ((maxWidth - edge * 2) / Tab.entries.size).coerceAtLeast(1.dp)
-                val progress by animateFloatAsState(selected.ordinal.toFloat(), tween(340), label = "导航选中位置")
+                val progress by animateFloatAsState(selected.ordinal.toFloat(), motion.defaultSpatialSpec(), label = "导航选中位置")
                 val pillHeight = (height - 10.dp).coerceAtLeast(1.dp)
                 Box(Modifier.align(Alignment.CenterStart).offset(x = edge + slot * progress + 2.dp)
                     .size((slot - 4.dp).coerceAtLeast(1.dp), pillHeight).background(colors.primary, CircleShape))
