@@ -15,6 +15,7 @@ import io.xenobox.android.data.ConnectionStatus
 import io.xenobox.android.data.GroupEdit
 import io.xenobox.android.data.Removal
 import io.xenobox.android.data.SubscriptionDeletion
+import io.xenobox.android.data.Preferences
 import io.xenobox.android.data.V2Preferences
 import io.xenobox.android.data.BlurTarget
 import kotlinx.coroutines.flow.collectLatest
@@ -415,6 +416,25 @@ class XenoViewModel(application: Application) : AndroidViewModel(application) {
         mutableGroup.value = io { configurations.initialGroup() }
         mutableSelected.value = io { configurations.selectedProfile() }
         network.refresh()
+    }
+
+    fun setBlurEnabled(enabled: Boolean) = viewModelScope.launch {
+        perform("无法保存模糊设置。") { v2Preferences.setBlurEnabled(enabled) }
+    }
+
+    fun setBlurStrength(target: BlurTarget, strength: Float) = viewModelScope.launch {
+        perform("无法保存模糊设置。") { v2Preferences.setBlurStrength(target, strength) }
+    }
+
+    fun setBlurOpacity(target: BlurTarget, opacity: Float) = viewModelScope.launch {
+        perform("无法保存模糊设置。") { v2Preferences.setBlurOpacity(target, opacity) }
+    }
+
+    fun resetBlur() = viewModelScope.launch {
+        perform("无法恢复模糊设置。") {
+            v2Preferences.resetBlur()
+            appearance.update { it.copy(blur = Preferences().blur, brightness = Preferences().brightness) }
+        }
     }
 
     fun setBlur(target: BlurTarget, enabled: Boolean) = viewModelScope.launch {

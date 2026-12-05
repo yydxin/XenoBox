@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.dp
 import io.nekohasekai.sagernet.R
 import io.xenobox.android.XenoViewModel
 import io.xenobox.android.data.BlurTarget
+import io.xenobox.android.data.BlurSettings
+import dev.chrisbanes.haze.rememberHazeState
+import androidx.compose.ui.graphics.Color
 import io.xenobox.android.data.Preferences
 
 internal data class SettingsItem(
@@ -64,8 +67,9 @@ internal fun SettingsGroup(title: String, items: List<SettingsItem>, opacity: Fl
             val pressed by interactions.collectIsPressedAsState()
             val scale by animateFloatAsState(if (pressed) .89f else 1f,
                 spring(dampingRatio = .66f, stiffness = 490f), label = "设置项按压")
-            Surface(shape = shape, color = colors.surfaceContainer.copy(alpha = opacity),
-                contentColor = colors.onSurface, modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = shape, color = Color.Transparent, contentColor = colors.onSurface,
+                modifier = Modifier.fillMaxWidth().clip(shape)
+                    .frostedSurface(LocalBackdrop.current, BlurTarget.Settings, colors.background, colors.surfaceContainer, opacity)) {
                 Row(
                     Modifier.clip(shape).clickable(interactions, ripple(), onClick = item.action)
                         .heightIn(min = 50.dp).padding(horizontal = 14.dp, vertical = 8.dp),
@@ -90,20 +94,21 @@ internal fun NavigationOptions(
     model: XenoViewModel,
     prefs: Preferences,
     hideLabels: Boolean,
-    blurNavigation: Boolean,
+    settings: BlurSettings,
     blurWallpaper: Boolean,
     limit: Dp,
     navHeight: Dp,
     labeledHeight: Dp,
     opacity: Float,
 ) {
-    val previewSource = rememberBackdropSource()
-    val previewRadius by animateDpAsState(if (blurNavigation) limit else 0.dp, tween(230), label = "导航预览模糊")
-    val layer = previewSource.takeIf { previewRadius > 0.dp }
+    val source = rememberHazeState()
+    val backdrop = BackdropSettings(source, settings, limit)
+    val preview = backdrop.copy(source = source.takeIf { backdrop.radius(BlurTarget.Navigation) > 0.dp })
+    val blurNavigation = settings[BlurTarget.Navigation].enabled
     var selection by rememberSaveable { mutableStateOf(Tab.Settings) }
     Panel(opacity) {
         SettingSwitch("隐藏导航栏文字", null, hideLabels, onChange = { model.setHideNavigationLabels(it) })
-        SettingSwitch(BlurTarget.Navigation.label, null, blurNavigation, limit > 0.dp) {
+        SettingSwitch(BlurTarget.Navigation.label, null, blurNavigation, settings.enabled && limit > 0.dp) {
             model.setBlur(BlurTarget.Navigation, it)
         }
         if (limit <= 0.dp) Supporting("实时背景模糊需要 Android 12 及以上版本和硬件加速。")
@@ -112,8 +117,8 @@ internal fun NavigationOptions(
         Text("实时预览", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         Box(Modifier.fillMaxWidth().clip(ContinuousCorners(20.dp)), contentAlignment = Alignment.Center) {
             Wallpaper(model.appearance, prefs, MaterialTheme.colorScheme.surfaceVariant, Modifier.matchParentSize()
-                .then(if (layer != null) Modifier.recordBackdrop(layer) else Modifier), blurWallpaper)
-            FloatingNavigation(selection, hideLabels, navHeight, labeledHeight, { selection = it }, layer, previewRadius,
+                .recordBackdrop(preview.source), blurWallpaper, settings[BlurTarget.Wallpaper].opacity)
+            FloatingNavigation(selection, hideLabels, navHeight, labeledHeight, { selection = it }, preview,
                 Modifier.padding(10.dp), preview = true)
         }
     }

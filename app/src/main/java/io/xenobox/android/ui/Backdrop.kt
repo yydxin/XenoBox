@@ -2,46 +2,38 @@ package io.xenobox.android.ui
 
 import android.app.ActivityManager
 import android.os.Build
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import kotlin.math.ceil
-import kotlin.math.roundToInt
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import io.xenobox.android.data.BlurSettings
+import io.xenobox.android.data.BlurTarget
 
 internal val LocalPagePadding = staticCompositionLocalOf { PaddingValues() }
+internal val LocalVisualsActive = compositionLocalOf { true }
+internal val LocalCardBlurTarget = compositionLocalOf { BlurTarget.Card }
 
-internal class BackdropSource(val layer: GraphicsLayer) {
-    var origin by mutableStateOf(Offset.Zero)
+internal data class BackdropSettings(val source: HazeState?, val settings: BlurSettings, val limit: Dp) {
+    fun radius(target: BlurTarget): Dp {
+        val area = settings[target]
+        return if (settings.enabled && area.enabled) limit * (area.strength ?: 1f) else 0.dp
+    }
 }
 
-@Composable
-internal fun rememberBackdropSource(): BackdropSource {
-    val layer = rememberGraphicsLayer()
-    return remember(layer) { BackdropSource(layer) }
-}
+internal val LocalBackdrop = compositionLocalOf { BackdropSettings(null, BlurSettings(), 0.dp) }
 
 @Composable
 internal fun backdropRadius(): Dp {
@@ -50,34 +42,25 @@ internal fun backdropRadius(): Dp {
     val lowMemoryDevice = remember(context) {
         context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
     }
-    return if (lowMemoryDevice) 10.dp else 18.dp
+    return if (lowMemoryDevice) 10.dp else 24.dp
 }
 
-internal fun Modifier.recordBackdrop(source: BackdropSource) =
-    onGloballyPositioned { source.origin = it.positionInRoot() }.drawWithContent {
-        source.layer.record { this@drawWithContent.drawContent() }
-        drawLayer(source.layer)
-    }
+internal fun Modifier.recordBackdrop(source: HazeState?) =
+    if (source == null) this else hazeSource(source)
 
-/** Copy a live region from the page layer, with room for the blur kernel beyond the capsule. */
-@Composable
-internal fun Backdrop(source: BackdropSource?, radius: Dp, base: Color, modifier: Modifier = Modifier) {
-    val pixels = with(LocalDensity.current) { radius.toPx() }
-    if (source == null || pixels <= .5f || Build.VERSION.SDK_INT < 31) return
-    val region = rememberGraphicsLayer()
-    val effect = remember(pixels) { BlurEffect(pixels, pixels, TileMode.Clamp) }
-    val overscan = ceil(pixels * 2.5f).toInt()
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    Canvas(modifier.onGloballyPositioned { origin = it.positionInRoot() }) {
-        val width = size.width.roundToInt()
-        val height = size.height.roundToInt()
-        if (width <= 0 || height <= 0) return@Canvas
-        region.renderEffect = effect
-        val position = origin - source.origin
-        region.record(this, layoutDirection, IntSize(width + overscan * 2, height + overscan * 2)) {
-            drawRect(base)
-            translate(overscan - position.x, overscan - position.y) { drawLayer(source.layer) }
-        }
-        translate(-overscan.toFloat(), -overscan.toFloat()) { drawLayer(region) }
-    }
+internal fun Modifier.blurBackground(source: HazeState?, radius: Dp, base: Color, tint: Color): Modifier {
+    if (source == null || radius <= 0.dp) return background(tint)
+    return hazeEffect(source, HazeStyle(backgroundColor = base, tint = HazeTint(tint), blurRadius = radius, noiseFactor = 0f))
+}
+
+internal fun Modifier.frostedSurface(
+    backdrop: BackdropSettings,
+    target: BlurTarget,
+    base: Color,
+    tint: Color,
+    fallbackOpacity: Float,
+): Modifier {
+    val radius = backdrop.radius(target)
+    val opacity = if (backdrop.source == null || radius <= 0.dp) fallbackOpacity else backdrop.settings[target].opacity
+    return blurBackground(backdrop.source, radius, base, tint.copy(alpha = opacity))
 }

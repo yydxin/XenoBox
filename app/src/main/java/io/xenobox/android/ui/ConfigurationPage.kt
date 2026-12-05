@@ -34,6 +34,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -366,8 +368,10 @@ private fun SubscriptionDeletionDialog(
 @Composable
 internal fun InlineMenu(entries: List<Pair<String, () -> Unit>>, enabled: Boolean = true) {
     val colors = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth(), shape = ContinuousCorners(22.dp),
-        color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+    val shape = ContinuousCorners(22.dp)
+    Surface(Modifier.fillMaxWidth().clip(shape)
+        .frostedSurface(LocalBackdrop.current, BlurTarget.Menu, colors.background, colors.primaryContainer, 1f),
+        shape = shape, color = Color.Transparent, contentColor = colors.onPrimaryContainer) {
         Column(Modifier.padding(8.dp)) {
             entries.forEach { (title, action) ->
                 Surface(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth(),
@@ -434,8 +438,13 @@ private fun formatDate(seconds: Long?): String = seconds?.let {
 
 @Composable
 internal fun Confirm(title: String, message: String, dismiss: () -> Unit, accept: () -> Unit) {
+    val shape = ContinuousCorners(24.dp)
+    val colors = MaterialTheme.colorScheme
     AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { Text(message) },
-        shape = ContinuousCorners(24.dp),
+        modifier = Modifier.clip(shape).frostedSurface(
+            LocalBackdrop.current, BlurTarget.Menu, colors.background, colors.surfaceContainerHigh, 1f,
+        ),
+        shape = shape, containerColor = Color.Transparent,
         dismissButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = dismiss) { Text("取消") } },
         confirmButton = { TextButton(shape = ContinuousCorners(18.dp), onClick = { accept(); dismiss() }) { Text("确认") } })
 }

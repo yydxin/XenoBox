@@ -8,6 +8,7 @@
 | gomobile / gobind | [MatsuriDayo gomobile 固定提交](https://github.com/MatsuriDayo/gomobile/tree/17d6af34f6bd6d7e1e428e0c652c8b54a46bda4f) 包含 Go Authors 的 [BSD 三条款许可代码](https://github.com/MatsuriDayo/gomobile/blob/17d6af34f6bd6d7e1e428e0c652c8b54a46bda4f/LICENSE)。 |
 | AndroidX、Compose、Material 3、Navigation Compose、DataStore、Room、Palette | [Android Open Source Project](https://github.com/androidx/androidx)，Apache-2.0。 |
 | Coil、OkHttp、Guava、Gson | [Coil Contributors](https://github.com/coil-kt/coil)、[Square](https://github.com/square/okhttp) 与 [Google](https://github.com/google/guava)，Apache-2.0。 |
+| Haze | [Haze 1.6.10，923d799f47a1bd3a400a034ffc49e07a10542511](https://github.com/chrisbanes/haze/tree/923d799f47a1bd3a400a034ffc49e07a10542511)，© Christopher Banes 与贡献者，[Apache-2.0](https://github.com/chrisbanes/haze/blob/923d799f47a1bd3a400a034ffc49e07a10542511/LICENSE)。 |
 | 其余依赖 | 详见 [Gradle](app/build.gradle.kts)、[go.mod](libcore/go.mod) 与 [go.sum](libcore/go.sum)，各组件适用各自的许可证与版权。 |
 
 IP 查询使用 [ipify](https://www.ipify.org/)、[IPWhois](https://ipwhois.io/terms) 和可选 [AbuseIPDB](https://www.abuseipdb.com/legal) 接口，受各服务条款约束。

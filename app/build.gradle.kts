@@ -67,6 +67,7 @@ dependencies {
     implementation("androidx.compose.material3:material3:1.5.0-alpha04")
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.palette:palette-ktx:1.0.0")
+    implementation("dev.chrisbanes.haze:haze:1.6.10")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
     testImplementation("junit:junit:4.13.2")

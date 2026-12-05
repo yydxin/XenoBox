@@ -30,6 +30,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -67,7 +68,13 @@ private val ContinuousShapes = Shapes(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun XenoTheme(prefs: Preferences, onBarsChanged: (Boolean) -> Unit, manualColor: Int? = null, content: @Composable () -> Unit) {
+fun XenoTheme(
+    prefs: Preferences,
+    onBarsChanged: (Boolean) -> Unit,
+    manualColor: Int? = null,
+    visualsActive: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val context = LocalContext.current
     val dark = when (prefs.theme) {
         ThemeMode.System -> isSystemInDarkTheme()
@@ -103,8 +110,27 @@ fun XenoTheme(prefs: Preferences, onBarsChanged: (Boolean) -> Unit, manualColor:
     val animatedColors = colors.copy(background = background, surface = surface, surfaceContainer = chrome)
     LaunchedEffect(dark) { onBarsChanged(dark) }
     MaterialExpressiveTheme(colorScheme = animatedColors, shapes = ContinuousShapes) {
-        CompositionLocalProvider(LocalContentColor provides colors.onBackground, content = content)
+        CompositionLocalProvider(
+            LocalContentColor provides colors.onBackground,
+            LocalVisualsActive provides visualsActive,
+            LocalWallpaperLoader provides rememberWallpaperLoader(),
+            content = content,
+        )
     }
+}
+
+private val LocalWallpaperLoader = staticCompositionLocalOf<ImageLoader?> { null }
+
+@Composable
+private fun rememberWallpaperLoader(): ImageLoader {
+    val context = LocalContext.current.applicationContext
+    val loader = remember(context) {
+        ImageLoader.Builder(context).components {
+            if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
+        }.build()
+    }
+    DisposableEffect(loader) { onDispose { loader.shutdown() } }
+    return loader
 }
 
 @Composable
@@ -114,16 +140,16 @@ fun Wallpaper(
     background: Color,
     modifier: Modifier = Modifier,
     blurEnabled: Boolean = true,
+    imageOpacity: Float = 1f,
 ) {
+    if (!LocalVisualsActive.current) {
+        Box(modifier.background(background))
+        return
+    }
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val loader = remember(context.applicationContext) {
-        ImageLoader.Builder(context.applicationContext).components {
-            if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
-        }.build()
-    }
-    DisposableEffect(loader) { onDispose { loader.shutdown() } }
-    val radius by animateFloatAsState(if (blurEnabled) prefs.blur * 26f else 0f, tween(240), label = "壁纸模糊")
+    val loader = LocalWallpaperLoader.current ?: rememberWallpaperLoader()
+    val radius by animateFloatAsState(prefs.blur * 26f, tween(240), label = "壁纸模糊")
     val filter = remember(prefs.brightness) {
         ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(prefs.brightness, prefs.brightness, prefs.brightness, 1f) })
     }
@@ -131,13 +157,14 @@ fun Wallpaper(
         if (filename != null) {
             val request = remember(filename, owner) {
                 ImageRequest.Builder(context).data(repository.wallpaperFile(filename))
-                    .lifecycle(owner.lifecycle).size(1080, 1920).crossfade(true).build()
+                    .lifecycle(owner.lifecycle).build()
             }
             AsyncImage(request, null, imageLoader = loader, contentScale = ContentScale.Crop,
                 colorFilter = filter, modifier = Modifier.fillMaxSize().graphicsLayer {
+                    alpha = imageOpacity
                     if (Build.VERSION.SDK_INT >= 31) {
                         val pixels = radius.dp.toPx()
-                        renderEffect = if (pixels > .2f) BlurEffect(pixels, pixels, TileMode.Clamp) else null
+                        renderEffect = if (blurEnabled && pixels > .2f) BlurEffect(pixels, pixels, TileMode.Clamp) else null
                     }
                 })
         } else Box(Modifier.fillMaxSize())

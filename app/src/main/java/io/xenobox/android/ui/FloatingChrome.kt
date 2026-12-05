@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.nekohasekai.sagernet.R
+import io.xenobox.android.data.BlurTarget
 
 internal val HeaderHeight = 52.dp
 internal val HeaderTopMargin = 8.dp
@@ -56,16 +57,15 @@ internal val LabeledNavigationHeight = 68.dp
 
 @Composable
 private fun ChromeCapsule(
-    layer: BackdropSource?,
-    radius: Dp,
-    tint: Color,
+    backdrop: BackdropSettings,
+    target: BlurTarget,
+    fallbackOpacity: Float,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Box(modifier.shadow(2.dp, CircleShape, clip = false).clip(CircleShape)) {
-        Backdrop(layer, radius, colors.background, Modifier.matchParentSize())
-        Box(Modifier.matchParentSize().background(tint))
+    Box(modifier.shadow(2.dp, CircleShape, clip = false).clip(CircleShape)
+        .frostedSurface(backdrop, target, colors.background, colors.surfaceContainer, fallbackOpacity)) {
         CompositionLocalProvider(LocalContentColor provides colors.onSurface) { content() }
     }
 }
@@ -81,18 +81,12 @@ internal fun FloatingHeader(
     configMenu: androidx.compose.runtime.MutableState<ConfigMenu?>,
     switchTheme: () -> Unit,
     scrolled: Boolean,
-    layer: BackdropSource?,
-    radius: Dp,
+    backdrop: BackdropSettings,
     modifier: Modifier = Modifier,
     maxContentWidth: Dp = 460.dp,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tint by animateColorAsState(colors.surfaceContainer.copy(alpha = when {
-        radius > 1.dp && scrolled -> .70f
-        radius > 1.dp -> .58f
-        scrolled -> .91f
-        else -> .82f
-    }), tween(230), label = "顶部胶囊背景")
+    val fallbackOpacity by animateFloatAsState(if (scrolled) .91f else .82f, tween(230), label = "顶部胶囊背景")
     Box(modifier.fillMaxWidth()
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
         .padding(horizontal = 16.dp).padding(top = HeaderTopMargin), contentAlignment = Alignment.TopCenter) {
@@ -100,7 +94,7 @@ internal fun FloatingHeader(
             val actionWidth by animateDpAsState(if (configuration) 144.dp else HeaderHeight, tween(240),
                 label = "顶部操作宽度")
             val titleLimit = (maxWidth - actionWidth - 10.dp).coerceAtLeast(1.dp)
-            ChromeCapsule(layer, radius, tint,
+            ChromeCapsule(backdrop, BlurTarget.Title, fallbackOpacity,
                 Modifier.align(Alignment.CenterStart).widthIn(max = titleLimit).height(HeaderHeight)
                     .animateContentSize(tween(240), alignment = Alignment.CenterStart)) {
                 AnimatedContent(HeaderTitle(title, brand, back != null), transitionSpec = {
@@ -119,7 +113,7 @@ internal fun FloatingHeader(
                     }
                 }
             }
-            ChromeCapsule(layer, radius, tint,
+            ChromeCapsule(backdrop, BlurTarget.Actions, fallbackOpacity,
                 Modifier.align(Alignment.CenterEnd).size(actionWidth, HeaderHeight)) {
                 AnimatedContent(configuration, modifier = Modifier.align(Alignment.Center),
                     transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(110)) }, label = "顶部操作") { config ->
@@ -158,16 +152,13 @@ internal fun FloatingNavigation(
     height: Dp,
     labeledHeight: Dp,
     onSelect: (Tab) -> Unit,
-    layer: BackdropSource?,
-    radius: Dp,
+    backdrop: BackdropSettings,
     modifier: Modifier = Modifier,
     preview: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val tint by animateColorAsState(colors.surfaceContainer.copy(alpha = if (radius > 1.dp) .66f else .88f),
-        tween(235), label = "导航胶囊背景")
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        ChromeCapsule(layer, radius, tint, Modifier.widthIn(max = 414.dp).fillMaxWidth().height(height)) {
+        ChromeCapsule(backdrop, BlurTarget.Navigation, .88f, Modifier.widthIn(max = 414.dp).fillMaxWidth().height(height)) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val edge = 4.dp
                 val slot = ((maxWidth - edge * 2) / Tab.entries.size).coerceAtLeast(1.dp)

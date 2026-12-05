@@ -57,6 +57,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import dev.chrisbanes.haze.rememberHazeState
 import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.bg.BaseService
@@ -152,7 +156,9 @@ fun XenoApp(
         }
     }
 
-    XenoTheme(prefs, onBarsChanged, manualColor) {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val visualsActive = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    XenoTheme(prefs, onBarsChanged, manualColor, visualsActive) {
         val colors = MaterialTheme.colorScheme
         val dark = LocalContentColor.current.luminance() > .5f
         val switchTheme = {
@@ -167,11 +173,20 @@ fun XenoApp(
             tween(280), label = "导航栏高度")
         val pagePadding = PaddingValues(top = safeTop + HeaderTopMargin + HeaderHeight + 6.dp,
             bottom = safeBottom + NavigationBottomMargin + navHeight + 7.dp)
-        val limit = backdropRadius()
-        val topRadius by animateDpAsState(if (blur.toolbar) limit else 0.dp, tween(230), label = "顶部胶囊模糊")
-        val navRadius by animateDpAsState(if (blur.navigation) limit else 0.dp, tween(230), label = "导航胶囊模糊")
-        val scene = rememberBackdropSource()
-        val sampleLayer = scene.takeIf { topRadius > 0.dp || navRadius > 0.dp }
+        val hardwareLimit = backdropRadius()
+        val limit = if (visualsActive) hardwareLimit else 0.dp
+        val chrome = rememberHazeState()
+        val wallpaper = rememberHazeState()
+        val blurEnvironment = BackdropSettings(wallpaper, blur, limit)
+        val chromeSource = chrome.takeIf {
+            listOf(BlurTarget.Navigation, BlurTarget.Title, BlurTarget.Actions).any { blurEnvironment.radius(it) > 0.dp }
+        }
+        val wallpaperSource = wallpaper.takeIf {
+            listOf(BlurTarget.Card, BlurTarget.Settings, BlurTarget.Menu, BlurTarget.Other).any { blurEnvironment.radius(it) > 0.dp }
+        }
+        val wall = blur[BlurTarget.Wallpaper]
+        val wallpaperBlur = blur.enabled && wall.enabled && limit > 0.dp
+        val wallpaperPrefs = prefs.copy(blur = wall.strength ?: prefs.blur)
         var scrolled by remember(route) { mutableFloatStateOf(0f) }
         val scroll = remember(route) {
             object : NestedScrollConnection {
@@ -182,10 +197,16 @@ fun XenoApp(
             }
         }
         Box(Modifier.fillMaxSize().background(colors.background)) {
-            Box(Modifier.matchParentSize().then(if (sampleLayer != null) Modifier.recordBackdrop(sampleLayer) else Modifier)) {
-                Wallpaper(model.appearance, prefs, colors.background, Modifier.matchParentSize(), blur.wallpaper && limit > 0.dp)
+            Box(Modifier.matchParentSize().recordBackdrop(chromeSource)) {
+                Wallpaper(model.appearance, wallpaperPrefs, colors.background,
+                    Modifier.matchParentSize().recordBackdrop(wallpaperSource), wallpaperBlur, wall.opacity)
                 val opacity = if (prefs.wallpaper != null) prefs.opacity.coerceIn(.78f, 1f) else 1f
-                CompositionLocalProvider(LocalPagePadding provides pagePadding) {
+                val cardTarget = if (lastTab == Tab.Settings) BlurTarget.Settings else BlurTarget.Card
+                CompositionLocalProvider(
+                    LocalPagePadding provides pagePadding,
+                    LocalBackdrop provides blurEnvironment.copy(source = wallpaperSource),
+                    LocalCardBlurTarget provides cardTarget,
+                ) {
                     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .nestedScroll(scroll), contentAlignment = Alignment.TopCenter) {
                         NavHost(
@@ -264,7 +285,7 @@ fun XenoApp(
                                         } else ScrollPage {
                                             when (screen) {
                                                 Detail.Ip -> IpPage(model, opacity) { open(Detail.IpSettings) }
-                                                Detail.Wallpaper -> WallpaperPage(model, prefs, opacity, pickPhoto, blur.wallpaper)
+                                                Detail.Wallpaper -> WallpaperPage(model, wallpaperPrefs, opacity, pickPhoto, wallpaperBlur, wall.opacity)
                                                 Detail.Appearance -> {
                                                     AppearancePage(model, prefs, opacity)
                                                     SettingsGroup("背景与导航", listOf(
@@ -273,8 +294,8 @@ fun XenoApp(
                                                     ), opacity)
                                                     ManualPalette(manualColor, model::setManualColor, opacity)
                                                 }
-                                                Detail.Blur -> BlurOptions(model, prefs, blur, limit > 0.dp, opacity)
-                                                Detail.Navigation -> NavigationOptions(model, prefs, hideLabels, blur.navigation, blur.wallpaper,
+                                                Detail.Blur -> BlurOptions(model, wallpaperPrefs, blur, hardwareLimit > 0.dp, opacity)
+                                                Detail.Navigation -> NavigationOptions(model, wallpaperPrefs, hideLabels, blur, wallpaperBlur,
                                                     limit, navHeight, labeledHeight, opacity)
                                                 Detail.Permissions -> PermissionsPage(prefs, allowNotifications, openSystemPermissions,
                                                     { open(Detail.Capsule) }, opacity)
@@ -327,14 +348,22 @@ fun XenoApp(
                 back = if (detail != null) ({ nav.popBackStack(); Unit }) else null,
                 configuration = detail == null && tab == Tab.Config,
                 configMenu = configMenu, switchTheme = switchTheme, scrolled = scrolled > 4f,
-                layer = sampleLayer, radius = topRadius, modifier = Modifier.align(Alignment.TopCenter),
+                backdrop = blurEnvironment.copy(source = chromeSource), modifier = Modifier.align(Alignment.TopCenter),
                 maxContentWidth = if (detail == Detail.Apps) AppManagementWidth else 460.dp,
             )
-            FloatingNavigation(lastTab, hideLabels, navHeight, labeledHeight, ::switchTab, sampleLayer, navRadius,
+            FloatingNavigation(lastTab, hideLabels, navHeight, labeledHeight, ::switchTab, blurEnvironment.copy(source = chromeSource),
                 Modifier.align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                     .padding(horizontal = 16.dp).padding(bottom = NavigationBottomMargin))
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = pagePadding.calculateBottomPadding()))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = pagePadding.calculateBottomPadding())) { data ->
+                val shape = ContinuousCorners(16.dp)
+                Snackbar(data,
+                    modifier = Modifier.clip(shape).frostedSurface(
+                        blurEnvironment.copy(source = wallpaperSource), BlurTarget.Other, colors.background, colors.inverseSurface, 1f,
+                    ),
+                    shape = shape, containerColor = Color.Transparent,
+                )
+            }
         }
     }
 }
@@ -367,11 +396,14 @@ internal fun Panel(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val shape = ContinuousCorners(28.dp)
+    val colors = MaterialTheme.colorScheme
     Surface(
-        modifier.fillMaxWidth(),
-        shape = ContinuousCorners(28.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = opacity),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier.fillMaxWidth().clip(shape)
+            .frostedSurface(LocalBackdrop.current, LocalCardBlurTarget.current, colors.background, colors.surface, opacity),
+        shape = shape,
+        color = Color.Transparent,
+        contentColor = colors.onSurface,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
@@ -594,31 +626,41 @@ private fun AppearancePage(model: XenoViewModel, prefs: Preferences, opacity: Fl
 
 @Composable
 private fun BlurOptions(model: XenoViewModel, prefs: Preferences, settings: BlurSettings, supported: Boolean, opacity: Float) {
+    val wall = settings[BlurTarget.Wallpaper]
     Panel(opacity) {
-        listOf(BlurTarget.Wallpaper to settings.wallpaper, BlurTarget.Navigation to settings.navigation,
-            BlurTarget.Toolbar to settings.toolbar).forEach { (target, enabled) ->
-            SettingSwitch(target.label, null, enabled, supported) {
-                model.setBlur(target, it)
+        SettingSwitch("全局高斯模糊", "暂停应用内高斯模糊和背景采样。", settings.enabled, onChange = { model.setBlurEnabled(it) })
+        if (!supported) Supporting("此设备使用普通色面。实时高斯模糊需要 Android 12 和硬件加速。")
+        Supporting("壁纸使用图像模糊。应用内组件采样自己的背景。系统悬浮灵动胶囊使用普通色面。")
+        OutlinedButton(onClick = { model.resetBlur() }) { Text("恢复模糊默认值") }
+    }
+    BlurTarget.entries.forEach { target ->
+        val area = settings[target]
+        Panel(opacity) {
+            SettingSwitch(target.label, null, area.enabled, settings.enabled, onChange = { model.setBlur(target, it) })
+            PreferenceSlider("模糊强度", area.strength ?: prefs.blur, 0f..1f,
+                settings.enabled && area.enabled && supported) { model.setBlurStrength(target, it) }
+            PreferenceSlider("背景不透明度", area.opacity, .55f..1f,
+                target == BlurTarget.Wallpaper || settings.enabled && area.enabled && supported) { model.setBlurOpacity(target, it) }
+            if (target == BlurTarget.Wallpaper) {
+                PreferenceSlider("壁纸亮度", prefs.brightness, .2f..1f, prefs.wallpaper != null) { brightness ->
+                    model.appearance.update { it.copy(brightness = brightness) }
+                }
+                if (prefs.wallpaper != null) Box(Modifier.fillMaxWidth().height(88.dp)) {
+                    Wallpaper(model.appearance, prefs, MaterialTheme.colorScheme.background,
+                        Modifier.matchParentSize().clip(ContinuousCorners(14.dp)), settings.enabled && wall.enabled && supported, wall.opacity)
+                }
             }
-        }
-        if (!supported) Supporting("此设备使用清晰的半透明背景。实时背景模糊需要 Android 12 和硬件加速。")
-        PreferenceSlider("壁纸模糊强度", prefs.blur, 0f..1f, supported && settings.wallpaper && prefs.wallpaper != null) {
-            model.appearance.update { current -> current.copy(blur = it) }
-        }
-        if (prefs.wallpaper != null) Box(Modifier.fillMaxWidth().height(76.dp)) {
-            Wallpaper(model.appearance, prefs, MaterialTheme.colorScheme.surfaceContainer,
-                Modifier.matchParentSize().clip(ContinuousCorners(14.dp)), settings.wallpaper)
         }
     }
 }
 
 @Composable
-private fun WallpaperPage(model: XenoViewModel, prefs: Preferences, opacity: Float, pick: () -> Unit, blurEnabled: Boolean) {
+private fun WallpaperPage(model: XenoViewModel, prefs: Preferences, opacity: Float, pick: () -> Unit, blurEnabled: Boolean, wallpaperOpacity: Float) {
     val busy by model.wallpaperBusy.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
     Panel(opacity) {
         Box(Modifier.fillMaxWidth().height(148.dp)) {
-            Wallpaper(model.appearance, prefs, colors.surfaceContainer, Modifier.matchParentSize().clip(ContinuousCorners(18.dp)), blurEnabled)
+            Wallpaper(model.appearance, prefs, colors.surfaceContainer, Modifier.matchParentSize().clip(ContinuousCorners(18.dp)), blurEnabled, wallpaperOpacity)
             Surface(
                 modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
                 color = colors.surface.copy(alpha = opacity),
@@ -635,7 +677,7 @@ private fun WallpaperPage(model: XenoViewModel, prefs: Preferences, opacity: Flo
     }
     Panel(opacity) {
         PreferenceSlider("壁纸模糊", prefs.blur, 0f..1f, prefs.wallpaper != null && blurEnabled && Build.VERSION.SDK_INT >= 31) { value ->
-            model.appearance.update { it.copy(blur = value) }
+            model.setBlurStrength(BlurTarget.Wallpaper, value)
         }
         if (Build.VERSION.SDK_INT < 31) Supporting("壁纸实时模糊需要 Android 12 及以上版本。")
         PreferenceSlider("壁纸亮度", prefs.brightness, 0.2f..1f, prefs.wallpaper != null) { value ->
