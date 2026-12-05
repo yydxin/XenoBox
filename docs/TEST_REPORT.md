@@ -6,6 +6,7 @@
 - `./run lib core` 生成了包含 arm64-v8a 的 libcore AAR。用 `javap` 确认 JNI 暴露配置校验入口。
 - Android 源码验证点为 `937ae15f9d6b699f12a3dff98b8aa884e777752e`。ARM64 的 `:app:testOssDebugUnitTest`、`:app:assembleOssDebug` 和 `:app:assembleOssDebugAndroidTest` 均通过。JVM 共 46 项，失败、错误及跳过均为 0。设备测试 APK 已编译。
 - `aapt` 核对包名为 `io.xenobox.android`、版本 0.2.6/8，ARM64，min SDK 23，target SDK 35。APK 中保留核心普通 Wi-Fi 状态权限，移除面板添加的粗略和精确定位权限。`apksigner` 验证了本机构建的 Debug 签名 v1/v2。
+- `:app:lintOssDebug` 复查退出码 1，报告 114 个错误和 5 个提示。项目将警告按错误处理。首项是历史 `AssetsActivity.kt` 的 `MissingSuperCall`，其他高频项包括版本更新与 KTX 提示。Android 10 热状态常量的两项 `InlinedApi` 已通过版本守卫消除。按相对开发基线的新增或修改行定位，剩余报告只有 Haze 的版本升级提示落在变更行。1.6.10 为实际构建验证过的固定版本。
 - Go 宿主测试通过，覆盖现有注册表接受合法出站、拒绝无效 JSON 和拒绝未注册出站类型。
 - Cloud 手动端点检查获得 ipify IPv4 JSON、IPWhois 公开测试地址归属、Cloudflare 4,096 字节下载和上传 HTTP 200。此检查不等同应用端测速精度、原生 IPv6、Android VPN、STUN 或媒体下载测试。
 - 设备无 `/dev/kvm`，没有可用 Android 真机。共享转场、预测性返回、分屏/横屏、系统模糊、动态壁纸、媒体库写入、加密恢复、协议连通性和实际功耗尚未做设备验证。
