@@ -18,9 +18,9 @@ jobs:
       contents: write
     env:
       HAS_KEYSTORE: ${{ secrets.XENO_KEYSTORE_BASE64 != '' }}
-      XENO_KEYSTORE_PASSWORD: ${{ secrets.XENO_KEYSTORE_PASSWORD }}
+      XENO_KEYSTORE_PASSWORD: android
       XENO_KEY_ALIAS: androiddebugkey
-      XENO_KEY_PASSWORD: ${{ secrets.XENO_KEY_PASSWORD }}
+      XENO_KEY_PASSWORD: android
     steps:
       - uses: actions/checkout@v4
         with:
