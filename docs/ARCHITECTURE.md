@@ -18,6 +18,14 @@ flowchart TD
 
 `libcore` 使用固定版本的 gomobile 生成 AAR，内含 JNI、Java 绑定及各 ABI 的共享库。Android 负责 VPN 权限、套接字保护、DNS、通知和 TUN 文件描述符，Go 负责协议、路由与数据转发。AIDL 和 Repository 之间仍保留了可以扩展其他原生模块的边界。
 
+## 品质升级分支
+
+- 应用界面保留原有 Activity、导航和进程边界。Compose 用独立 Haze 源采样壁纸及页面，分别供卡片和悬浮栏使用。
+- 工具层使用 Android LinkProperties、OkHttp、DownloadManager、MediaStore 和已有 sing-box 接口。主动用户操作启动网络检测、下载或版本检查。
+- `xenobox_v2` DataStore 增加区域模糊、收藏、订阅历史、测量历史。历史有固定上限，收藏跟随 Room ID。
+- 本地备份继续解析原 JSON，并新增 XenoBox 元数据。敏感数据可使用 Android 26+ 的 PBKDF2-HMAC-SHA256 与 AES-256-GCM 生成可移植的加密文件。恢复单独确认，原始备份数据仍由 Room 迁移和导入验证控制。
+- 新配置校验调用 Go 的 Android 注册表读取配置。这一路径只解析，资源初始化和网络连接由原有服务负责。
+
 ## 数据兼容
 
 - 配置、分组和路由继续使用 XenoBox V1 的 Room v6。DAO 新增观察和批量修改方法，实体 schema 及文件名保持兼容。原有 v1→v6 迁移仍在。应用包名沿用 `io.xenobox.android`。
@@ -25,7 +33,7 @@ flowchart TD
 - 高级配置继续读写上游 PublicDatabase 的原始键。原格式 JSON 备份支持选择配置/分组、路由和网络设置，可从两个独立应用间导入导出。
 - Photo Picker 选择的图片复制到应用私有目录，最大 32 MB。V1 的外观、壁纸、胶囊和应用分类偏好保持可读。GIF 根据 Activity 生命周期启动或停止，API 31+ 使用 RenderEffect 模糊。
 - Go 提供标签计数器。Kotlin 统计代理标签流量，排除单列的直连计数，按设备当地日期持久化。样本按结束时间归日；清除令旧待写样本失效。
-- 应用管理读取系统允许发现的 Launcher 应用。用户分类和 VPN 应用路由保持在本机。路由写入原有 Android VPN 配置，应用切换不会触发重建。
+- 应用管理读取 Android 向应用公开的安装包。用户分类和 VPN 应用路由保持在本机。路由写入原有 Android VPN 配置，应用切换不会触发重建。
 
 ## 网络请求与隐私
 
