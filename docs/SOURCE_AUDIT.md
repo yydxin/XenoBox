@@ -12,7 +12,7 @@
 | 视觉 | Compose 顶层页面为主页、配置、工具、设置。顶部双胶囊、底部悬浮胶囊和圆形纸飞机已经存在。页面以 Navigation Compose 的位移和淡入淡出转场。列表使用局部 `animateItem`，卡片使用自定义连续轮廓。 |
 | 模糊与壁纸 | 自定义 GraphicsLayer 从壁纸和内容取样，顶部和底部独立裁切，Android 12+ 使用 RenderEffect。壁纸使用 Coil 2.7.0 Compose/GIF 与同一 API 的图像效果，原固定解码请求为 1080×1920。基线模糊偏好有三个区域。 |
 | 工具 | IP 使用 ipify、IPWhois 和可选 AbuseIPDB。测速有实际 Cloudflare HTTP 下载上传、延迟、抖动和取消，结果在当前页面内。诊断有 Android 连通性、DNS、TCP、HTTPS、可选 Go STUN。媒体以 HTTPS HEAD 校验及系统 DownloadManager 为主。智能应用管理已读取真实 Launcher 应用、分类和分流，包含待取消的双 Wi-Fi 面板。 |
-| 双 Wi-Fi | 两张网络卡片、用途说明、ConnectivityManager 监听和 SSID 定位授权均为该界面专用。用途控件为只读。专用状态只在内存和 Compose 中，因此移除无需 Room 或偏好迁移。仍保留一般网络状态与 VPN 网络观察。 |
+| 双 Wi-Fi | 两张网络卡片、用途说明、ConnectivityManager 监听和 SSID 定位授权均为该界面专用。用途控件为只读。专用状态只在内存和 Compose 中，因此移除无需 Room 或偏好迁移。仍保留一般网络状态、VPN 网络观察及 Go 平台桥读取 Wi-Fi 状态所用的普通权限。 |
 | 日志与备份 | `DiagnosticLog` 读取核心日志尾部，结合后台 `ServiceDiagnostics` 日志并脱敏。已有连接失败分类和日志页。本地备份基线覆盖配置、分组、规则和选定网络设置，格式为明文 JSON。 |
 | 灵动胶囊 | 独立、可选的前台服务。需要 Android 悬浮窗权限，离开应用后显示，依赖服务真实状态与计时。窗口没有跨应用背景取样能力。 |
 | 测试与构建 | JUnit、MockWebServer、Rust parser duel、Room 迁移和 Compose UI 测试。GitHub Actions 可构建 OSS Debug、运行 JVM 测试，PR/手动模式另含 Lint 及 API 34 设备测试。源码检出不含生成的 AAR。 |
