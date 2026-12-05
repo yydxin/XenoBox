@@ -166,7 +166,8 @@ fun XenoApp(
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val visualsActive = lifecycle.isAtLeast(Lifecycle.State.STARTED)
     val thermalStatus = rememberThermalStatus(visualsActive)
-    val reduceBlur = (thermalStatus ?: PowerManager.THERMAL_STATUS_NONE) >= PowerManager.THERMAL_STATUS_SEVERE
+    val reduceBlur = Build.VERSION.SDK_INT >= 29 &&
+        thermalStatus != null && thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
     XenoTheme(prefs, onBarsChanged, manualColor, visualsActive) {
         val colors = MaterialTheme.colorScheme
         val dark = LocalContentColor.current.luminance() > .5f
