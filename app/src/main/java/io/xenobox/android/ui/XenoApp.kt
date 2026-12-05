@@ -293,7 +293,7 @@ fun XenoApp(
                                                                 ), opacity)
                                                                 ManualPalette(manualColor, model::setManualColor, opacity)
                                                             }
-                                                            Detail.Blur -> BlurOptions(model, wallpaperPrefs, blur, hardwareLimit > 0.dp, opacity)
+                                                            Detail.Blur -> BlurOptions(model, wallpaperPrefs, blur, hardwareLimit > 0.dp, wallpaperBlur, opacity)
                                                             Detail.Navigation -> NavigationOptions(model, wallpaperPrefs, hideLabels, blur, wallpaperBlur,
                                                                 limit, navHeight, labeledHeight, opacity)
                                                             Detail.Permissions -> PermissionsPage(prefs, allowNotifications, openSystemPermissions,
@@ -682,7 +682,9 @@ private fun AppearancePage(model: XenoViewModel, prefs: Preferences, opacity: Fl
 }
 
 @Composable
-private fun BlurOptions(model: XenoViewModel, prefs: Preferences, settings: BlurSettings, supported: Boolean, opacity: Float) {
+private fun BlurOptions(
+    model: XenoViewModel, prefs: Preferences, settings: BlurSettings, supported: Boolean, wallpaperBlur: Boolean, opacity: Float,
+) {
     val wall = settings[BlurTarget.Wallpaper]
     Panel(opacity) {
         SettingSwitch("全局高斯模糊", "暂停应用内高斯模糊和背景采样。", settings.enabled, onChange = { model.setBlurEnabled(it) })
@@ -704,7 +706,7 @@ private fun BlurOptions(model: XenoViewModel, prefs: Preferences, settings: Blur
                 }
                 if (prefs.wallpaper != null) Box(Modifier.fillMaxWidth().height(88.dp)) {
                     Wallpaper(model.appearance, prefs, MaterialTheme.colorScheme.background,
-                        Modifier.matchParentSize().clip(ContinuousCorners(14.dp)), settings.enabled && wall.enabled && supported, wall.opacity)
+                        Modifier.matchParentSize().clip(ContinuousCorners(14.dp)), wallpaperBlur, wall.opacity)
                 }
             }
         }

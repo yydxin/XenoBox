@@ -67,25 +67,45 @@ object LocalBackupRepository {
         }
         if (rules != null) require(rules.mapTo(HashSet()) { it.id }.size == rules.size)
         if (settings != null) require(settings.mapTo(HashSet()) { it.key }.size == settings.size)
-        SagerDatabase.instance.runInTransaction {
-            if (profiles != null && groups != null) {
-                SagerDatabase.proxyDao.reset()
-                SagerDatabase.groupDao.reset()
-                SagerDatabase.groupDao.insert(groups)
-                SagerDatabase.proxyDao.insert(profiles)
+        val previousSettings = settings?.let { PublicDatabase.kvPairDao.all() }
+        var publicCommitted = false
+        try {
+            SagerDatabase.instance.runInTransaction {
+                if (profiles != null && groups != null) {
+                    SagerDatabase.proxyDao.reset()
+                    SagerDatabase.groupDao.reset()
+                    SagerDatabase.groupDao.insert(groups)
+                    SagerDatabase.proxyDao.insert(profiles)
+                }
+                if (rules != null) {
+                    SagerDatabase.rulesDao.reset()
+                    SagerDatabase.rulesDao.insert(rules)
+                }
+                if (settings != null) {
+                    replaceSettings(settings)
+                    publicCommitted = true
+                }
             }
-            if (rules != null) {
-                SagerDatabase.rulesDao.reset()
-                SagerDatabase.rulesDao.insert(rules)
+        } catch (error: Exception) {
+            if (publicCommitted && previousSettings != null) {
+                try {
+                    replaceSettings(previousSettings)
+                } catch (rollback: Exception) {
+                    error.addSuppressed(rollback)
+                }
             }
-        }
-        if (settings != null) PublicDatabase.instance.runInTransaction {
-            PublicDatabase.kvPairDao.reset()
-            PublicDatabase.kvPairDao.insert(settings)
+            throw error
         }
         if (profiles != null || settings != null) {
             if (SagerDatabase.proxyDao.getById(DataStore.selectedProxy) == null) DataStore.selectedProxy = 0L
             DataStore.initGlobal()
+        }
+    }
+
+    private fun replaceSettings(settings: List<KeyValuePair>) {
+        PublicDatabase.instance.runInTransaction {
+            PublicDatabase.kvPairDao.reset()
+            PublicDatabase.kvPairDao.insert(settings)
         }
     }
 
