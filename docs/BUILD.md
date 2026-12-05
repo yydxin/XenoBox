@@ -67,9 +67,9 @@ XENO_GO_TARGET=android/arm64 ./run lib core 2>&1 | tee ../xenobox-native-build.l
 
 Lint 单独运行。项目将 Lint 警告按错误处理，旧代码和依赖仍有报告项。请保留 Lint 日志及其退出状态，用构建日志确认 APK 是否成功生成。
 
-连接设备并确认 ABI 匹配后，运行 `./gradlew :app:connectedOssDebugAndroidTest`。只构建 ARM64 时，附加 `-Pxeno.abis=arm64-v8a`。双 Wi-Fi 真机核对项目见 [Android 双 Wi-Fi 能力](DUAL_WIFI.md)。Rust 辅助模块的独立回归命令为 `cargo test --manifest-path rust/xenocore/Cargo.toml`，它需要稳定版 Rust 工具链。
+连接设备并确认 ABI 匹配后，运行 `./gradlew :app:connectedOssDebugAndroidTest`。只构建 ARM64 时，附加 `-Pxeno.abis=arm64-v8a`。Rust 辅助模块的独立回归命令为 `cargo test --manifest-path rust/xenocore/Cargo.toml`，它需要稳定版 Rust 工具链。
 
-现有 GitHub Actions 自动推送规则覆盖工作流文件所列分支。Pull Request 和手动运行可执行更多检查。模拟器使用 API 34、x86_64，双 Wi-Fi 厂商功能需在对应真机验证。
+现有 GitHub Actions 自动推送规则覆盖工作流文件所列分支。Pull Request 和手动运行可执行更多检查。模拟器使用 API 34、x86_64。
 
 ## 签名与升级
 

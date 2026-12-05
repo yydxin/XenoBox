@@ -65,19 +65,10 @@ class XenoNavigationTest {
         snapshot("06-home-scrolled")
     }
 
-    @Test fun smartAppManagementShowsOverviewAndReadOnlyWifiPurpose() {
+    @Test fun smartAppManagementShowsOverview() {
         tab("工具")
         compose.onNodeWithText("智能应用管理").performScrollTo().performClick()
         compose.onNodeWithTag("smart-app-overview").assertIsDisplayed()
-
-        val singleColumn = compose.onNodeWithTag("smart-app-layout-single")
-        if (singleColumn.isDisplayed()) {
-            singleColumn.performScrollToNode(hasTestTag("wifi-purpose-1"))
-        } else {
-            compose.onNodeWithTag("wifi-purpose-1").performScrollTo()
-        }
-        compose.onNodeWithTag("wifi-purpose-1").performClick()
-        compose.onNodeWithTag("wifi-purpose-primary").assertIsNotEnabled()
     }
 
     @Test fun smartAppManagementHandlesAnUnmatchedPackageSearch() {

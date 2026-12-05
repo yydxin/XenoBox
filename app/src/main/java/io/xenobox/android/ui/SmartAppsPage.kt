@@ -179,7 +179,6 @@ internal fun AppsPage(
     val sections: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AppOverview(apps?.size, classifiedCount, opacity)
-            WifiNetworkManagement(opacity = opacity)
             AppVpnSettings(routing, vpnConnected, showRouting, { showRouting = !showRouting }, opacity, model)
         }
     }
