@@ -14,6 +14,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -31,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +67,7 @@ private fun ChromeCapsule(
     fallbackOpacity: Float,
     modifier: Modifier = Modifier,
     inPreview: Boolean = false,
+    elastic: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -75,7 +79,8 @@ private fun ChromeCapsule(
         // INSIDE the recorded content layer, so they must not sample it
         // (self-sampling crashes); they fall back to the wallpaper backdrop.
         val chromeBackdrop = if (inPreview) null else LocalChromeGlassBackdrop.current
-        val surfaceModifier = modifier.shadow(2.dp, CircleShape, clip = false).glassElastic()
+        val surfaceModifier = modifier.shadow(2.dp, CircleShape, clip = false)
+            .let { if (elastic) it.glassElastic() else it }
         if (chromeBackdrop != null) {
             io.github.neoruaa.glasmio.glass.GlassSurface(
                 surfaceModifier, backdrop = chromeBackdrop, shape = CircleShape,
@@ -193,7 +198,7 @@ internal fun FloatingNavigation(
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        ChromeCapsule(backdrop, BlurTarget.Navigation, .88f, Modifier.widthIn(max = 414.dp).fillMaxWidth().height(height), inPreview = preview) {
+        ChromeCapsule(backdrop, BlurTarget.Navigation, .88f, Modifier.widthIn(max = 414.dp).fillMaxWidth().height(height), inPreview = preview, elastic = false) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val edge = 4.dp
                 val slot = ((maxWidth - edge * 2) / Tab.entries.size).coerceAtLeast(1.dp)
@@ -203,8 +208,10 @@ internal fun FloatingNavigation(
                     .size((slot - 4.dp).coerceAtLeast(1.dp), pillHeight)
                 if (LocalUiStyle.current.isGlass) {
                     // Glass styles: the selection indicator is a liquid-glass
-                    // lens sliding over the bar, not a solid color pill.
-                    val chromeBackdrop = LocalChromeGlassBackdrop.current
+                    // lens sliding over the bar, not a solid color pill. The
+                    // preview bar sits inside the recorded content layer, so
+                    // its lens must not sample that layer either.
+                    val chromeBackdrop = if (preview) null else LocalChromeGlassBackdrop.current
                     if (chromeBackdrop != null) {
                         io.github.neoruaa.glasmio.glass.GlassSurface(
                             pillModifier, backdrop = chromeBackdrop, shape = CircleShape,
@@ -215,7 +222,22 @@ internal fun FloatingNavigation(
                 } else {
                     Box(pillModifier.background(colors.primary, CircleShape))
                 }
-                Row(Modifier.fillMaxSize().padding(horizontal = edge).selectableGroup()) {
+                val currentSelected by rememberUpdatedState(selected)
+                val currentOnSelect by rememberUpdatedState(onSelect)
+                Row(Modifier.fillMaxSize().padding(horizontal = edge)
+                    .pointerInput(Unit) {
+                        // iOS-style scrubbing: slide a finger across the bar
+                        // and the selection follows it live, switching tabs
+                        // along the way; plain taps keep working as before.
+                        detectDragGestures(
+                            onDragStart = { offset -> scrubTo(offset.x, size.width, currentSelected, currentOnSelect) },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                scrubTo(change.position.x, size.width, currentSelected, currentOnSelect)
+                            },
+                        )
+                    }
+                    .selectableGroup()) {
                     Tab.entries.forEach { tab ->
                         val current = tab == selected
                         val selectedTint = if (LocalUiStyle.current.isGlass) colors.primary else colors.onPrimary
@@ -250,4 +272,13 @@ internal fun FloatingNavigation(
             }
         }
     }
+}
+
+/** Maps an x position inside the navigation row to a tab and selects it. */
+private fun scrubTo(x: Float, width: Int, selected: Tab, onSelect: (Tab) -> Unit) {
+    if (width <= 0) return
+    val slotWidth = width.toFloat() / Tab.entries.size
+    val index = (x / slotWidth).toInt().coerceIn(0, Tab.entries.lastIndex)
+    val tab = Tab.entries[index]
+    if (tab != selected) onSelect(tab)
 }
