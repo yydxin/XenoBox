@@ -72,6 +72,7 @@ import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.bg.BaseService
 import io.xenobox.android.XenoViewModel
+import io.xenobox.android.CrashReportDialog
 import io.xenobox.android.Latency
 import io.xenobox.android.data.*
 import java.text.NumberFormat
@@ -375,6 +376,7 @@ fun XenoApp(
             }
         }
     }
+    CrashReportDialog()
 }
 
 @Composable

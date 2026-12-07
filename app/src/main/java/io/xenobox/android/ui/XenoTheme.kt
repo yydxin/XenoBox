@@ -120,43 +120,15 @@ fun XenoTheme(
         return
     }
     if (style == UiStyle.Miuix || style == UiStyle.LiquidMiuix) {
-        LaunchedEffect(dark) { onBarsChanged(dark) }
-        MiuixTheme(colors = if (dark) miuixDarkColorScheme() else miuixLightColorScheme()) {
-            val mc = MiuixTheme.colorScheme
-            // Keep the remaining Material widgets on the Miuix palette so both
-            // component families read as one MIUI-styled interface.
-            val mapped = if (dark) darkColorScheme(
-                primary = mc.primary, onPrimary = mc.onPrimary,
-                primaryContainer = mc.primaryContainer, onPrimaryContainer = mc.onPrimaryContainer,
-                background = mc.background, onBackground = mc.onBackground,
-                surface = mc.surface, onSurface = mc.onSurface,
-                surfaceVariant = mc.surfaceVariant, onSurfaceVariant = mc.onSurfaceVariantSummary,
-                surfaceContainerLowest = mc.surface, surfaceContainerLow = mc.surfaceContainer,
-                surfaceContainer = mc.surfaceContainer, surfaceContainerHigh = mc.surfaceContainerHigh,
-                surfaceContainerHighest = mc.surfaceContainerHighest,
-                error = mc.error, onError = mc.onError,
-                outline = mc.dividerLine, outlineVariant = mc.dividerLine, scrim = mc.windowDimming,
-            ) else lightColorScheme(
-                primary = mc.primary, onPrimary = mc.onPrimary,
-                primaryContainer = mc.primaryContainer, onPrimaryContainer = mc.onPrimaryContainer,
-                background = mc.background, onBackground = mc.onBackground,
-                surface = mc.surface, onSurface = mc.onSurface,
-                surfaceVariant = mc.surfaceVariant, onSurfaceVariant = mc.onSurfaceVariantSummary,
-                surfaceContainerLowest = mc.surface, surfaceContainerLow = mc.surfaceContainer,
-                surfaceContainer = mc.surfaceContainer, surfaceContainerHigh = mc.surfaceContainerHigh,
-                surfaceContainerHighest = mc.surfaceContainerHighest,
-                error = mc.error, onError = mc.onError,
-                outline = mc.dividerLine, outlineVariant = mc.dividerLine, scrim = mc.windowDimming,
-            )
-            MaterialExpressiveTheme(colorScheme = mapped, shapes = ContinuousShapes) {
-                CompositionLocalProvider(
-                    LocalContentColor provides mapped.onBackground,
-                    LocalVisualsActive provides visualsActive,
-                    LocalWallpaperLoader provides rememberWallpaperLoader(),
-                    LocalUiStyle provides style,
-                    content = content,
-                )
+        if (style == UiStyle.LiquidMiuix) {
+            // Glass surfaces read Glasmio's color/appearance locals; without a
+            // GlasmioTheme around them they fall back to a fixed light palette
+            // regardless of dark mode.
+            io.github.neoruaa.glasmio.core.GlasmioTheme(isDark = dark) {
+                MiuixThemedContent(dark, style, visualsActive, onBarsChanged, content)
             }
+        } else {
+            MiuixThemedContent(dark, style, visualsActive, onBarsChanged, content)
         }
         return
     }
@@ -196,6 +168,55 @@ fun XenoTheme(
             content = content,
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MiuixThemedContent(
+    dark: Boolean,
+    style: UiStyle,
+    visualsActive: Boolean,
+    onBarsChanged: (Boolean) -> Unit,
+    content: @Composable () -> Unit,
+) {
+        LaunchedEffect(dark) { onBarsChanged(dark) }
+        MiuixTheme(colors = if (dark) miuixDarkColorScheme() else miuixLightColorScheme()) {
+            val mc = MiuixTheme.colorScheme
+            // Keep the remaining Material widgets on the Miuix palette so both
+            // component families read as one MIUI-styled interface.
+            val mapped = if (dark) darkColorScheme(
+                primary = mc.primary, onPrimary = mc.onPrimary,
+                primaryContainer = mc.primaryContainer, onPrimaryContainer = mc.onPrimaryContainer,
+                background = mc.background, onBackground = mc.onBackground,
+                surface = mc.surface, onSurface = mc.onSurface,
+                surfaceVariant = mc.surfaceVariant, onSurfaceVariant = mc.onSurfaceVariantSummary,
+                surfaceContainerLowest = mc.surface, surfaceContainerLow = mc.surfaceContainer,
+                surfaceContainer = mc.surfaceContainer, surfaceContainerHigh = mc.surfaceContainerHigh,
+                surfaceContainerHighest = mc.surfaceContainerHighest,
+                error = mc.error, onError = mc.onError,
+                outline = mc.dividerLine, outlineVariant = mc.dividerLine, scrim = mc.windowDimming,
+            ) else lightColorScheme(
+                primary = mc.primary, onPrimary = mc.onPrimary,
+                primaryContainer = mc.primaryContainer, onPrimaryContainer = mc.onPrimaryContainer,
+                background = mc.background, onBackground = mc.onBackground,
+                surface = mc.surface, onSurface = mc.onSurface,
+                surfaceVariant = mc.surfaceVariant, onSurfaceVariant = mc.onSurfaceVariantSummary,
+                surfaceContainerLowest = mc.surface, surfaceContainerLow = mc.surfaceContainer,
+                surfaceContainer = mc.surfaceContainer, surfaceContainerHigh = mc.surfaceContainerHigh,
+                surfaceContainerHighest = mc.surfaceContainerHighest,
+                error = mc.error, onError = mc.onError,
+                outline = mc.dividerLine, outlineVariant = mc.dividerLine, scrim = mc.windowDimming,
+            )
+            MaterialExpressiveTheme(colorScheme = mapped, shapes = ContinuousShapes) {
+                CompositionLocalProvider(
+                    LocalContentColor provides mapped.onBackground,
+                    LocalVisualsActive provides visualsActive,
+                    LocalWallpaperLoader provides rememberWallpaperLoader(),
+                    LocalUiStyle provides style,
+                    content = content,
+                )
+            }
+        }
 }
 
 private val LocalWallpaperLoader = staticCompositionLocalOf<ImageLoader?> { null }

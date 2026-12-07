@@ -134,6 +134,7 @@ class XenoActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashCapture.install(this)
         permissionPending = savedInstanceState?.getBoolean("vpn_permission_pending") == true
         val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         applyEdgeToEdge(dark)

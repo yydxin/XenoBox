@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.glassBackdropSource
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
 import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.xenobox.android.data.UiStyle
@@ -27,9 +28,20 @@ internal val glassSupported: Boolean
 internal fun rememberGlassBackdrop(active: Boolean): LayerBackdrop? =
     if (active) rememberLayerBackdrop() else null
 
-/** Marks the wallpaper layer as the sampling source for liquid glass. */
+/**
+ * Marks the wallpaper layer as the sampling source for liquid glass. The
+ * position tracking half is essential: without it the backdrop never learns
+ * where the layer sits, sampling silently returns nothing, and glass
+ * surfaces fall back to a flat dark material (the black header capsules in
+ * the 0.2.10 device screenshots). Glasmio's own BackdropHost always applies
+ * both modifiers together.
+ */
 internal fun Modifier.glassSource(backdrop: LayerBackdrop?): Modifier =
-    if (backdrop != null) glassBackdropSource(backdrop) else this
+    if (backdrop != null) {
+        glassBackdropSource(backdrop).trackBackdropPosition(backdrop)
+    } else {
+        this
+    }
 
 /** Provides the recorded backdrop to every glass surface in [content]. */
 @Composable
