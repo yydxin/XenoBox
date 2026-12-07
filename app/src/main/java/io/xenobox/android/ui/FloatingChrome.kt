@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.nekohasekai.sagernet.R
 import io.xenobox.android.data.BlurTarget
-import io.xenobox.android.data.UiStyle
 
 internal val HeaderHeight = 52.dp
 internal val HeaderTopMargin = 8.dp
@@ -160,24 +159,10 @@ internal fun FloatingNavigation(
     modifier: Modifier = Modifier,
     preview: Boolean = false,
 ) {
-    if (LocalUiStyle.current == UiStyle.Miuix) {
-        Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            top.yukonga.miuix.kmp.basic.FloatingNavigationBar(
-                modifier = Modifier.widthIn(max = 414.dp),
-                defaultWindowInsetsPadding = false,
-            ) {
-                Tab.entries.forEach { tab ->
-                    top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem(
-                        selected = tab == selected,
-                        onClick = { onSelect(tab) },
-                        icon = tab.icon,
-                        label = tab.title,
-                    )
-                }
-            }
-        }
-        return
-    }
+    // One frosted floating bar for both styles. The Miuix FloatingNavigationBar
+    // rendered as an opaque flat pill and lost the app's gaussian-blur capsule
+    // (and its animated selection pill); the shared bar already follows the
+    // Miuix palette in Miuix mode through the mapped color scheme.
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

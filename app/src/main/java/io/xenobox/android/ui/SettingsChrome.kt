@@ -57,19 +57,30 @@ internal data class SettingsItem(
 @Composable
 internal fun SettingsGroup(title: String, items: List<SettingsItem>, opacity: Float) {
     if (LocalUiStyle.current == UiStyle.Miuix) {
+        // Miuix title and preference rows, but on the app's frosted surface so
+        // the group keeps the gaussian-blur background of the default style
+        // instead of an opaque flat card.
+        val colors = MaterialTheme.colorScheme
+        val shape = ContinuousCorners(24.dp)
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             top.yukonga.miuix.kmp.basic.SmallTitle(title)
-            top.yukonga.miuix.kmp.basic.Card(Modifier.fillMaxWidth()) {
-                items.forEach { item ->
-                    top.yukonga.miuix.kmp.preference.ArrowPreference(
-                        title = item.title,
-                        summary = item.summary,
-                        startAction = {
-                            Icon(painterResource(item.icon), null, Modifier.size(20.dp),
-                                tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary)
-                        },
-                        onClick = item.action,
-                    )
+            Surface(
+                shape = shape, color = Color.Transparent, contentColor = colors.onSurface,
+                modifier = Modifier.fillMaxWidth().clip(shape)
+                    .frostedSurface(LocalBackdrop.current, BlurTarget.Settings, colors.background, colors.surfaceContainer, opacity),
+            ) {
+                Column {
+                    items.forEach { item ->
+                        top.yukonga.miuix.kmp.preference.ArrowPreference(
+                            title = item.title,
+                            summary = item.summary,
+                            startAction = {
+                                Icon(painterResource(item.icon), null, Modifier.size(20.dp),
+                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary)
+                            },
+                            onClick = item.action,
+                        )
+                    }
                 }
             }
         }

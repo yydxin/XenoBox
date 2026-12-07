@@ -406,12 +406,9 @@ internal fun Panel(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (LocalUiStyle.current == UiStyle.Miuix) {
-        top.yukonga.miuix.kmp.basic.Card(modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
-        }
-        return
-    }
+    // One frosted panel for both styles: in Miuix mode the mapped Material
+    // palette already carries the Miuix colors, so the panel keeps the app's
+    // gaussian-blur surface and 16.dp padding instead of an opaque flat card.
     val shape = ContinuousCorners(28.dp)
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -678,7 +675,7 @@ private fun AppearancePage(model: XenoViewModel, prefs: Preferences, opacity: Fl
                 Text(if (style == UiStyle.Miuix) "MIUI（Miuix）" else style.title)
             }
         }
-        Supporting("MIUI 风格基于开源库 Miuix：导航栏、卡片、设置项、开关与滑杆等组件整体切换；没有对应组件的界面保持原样。")
+        Supporting("MIUI 风格基于开源库 Miuix：整体换用 Miuix 配色，开关、滑杆、设置项与主按钮为 Miuix 组件；卡片与底部悬浮栏保留原有的高斯模糊磨砂效果。")
         HorizontalDivider()
         Text("主题模式", style = MaterialTheme.typography.titleMedium)
         ThemeMode.entries.forEach { theme ->
@@ -775,14 +772,16 @@ private fun WallpaperPage(model: XenoViewModel, prefs: Preferences, opacity: Flo
 
 @Composable
 private fun PreferenceSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, enabled: Boolean, update: (Float) -> Unit) {
+    Text("$label  ${(value * 100).roundToInt()}%")
     if (LocalUiStyle.current == UiStyle.Miuix) {
-        top.yukonga.miuix.kmp.preference.SliderPreference(
-            value = value, onValueChange = update, title = label,
-            valueText = "${(value * 100).roundToInt()}%", valueRange = range, enabled = enabled,
+        // Genuine Miuix slider, but in the app's own layout so spacing and
+        // alignment stay identical to the default style.
+        top.yukonga.miuix.kmp.basic.Slider(
+            value, update, Modifier.semantics { contentDescription = label },
+            enabled = enabled, valueRange = range,
         )
         return
     }
-    Text("$label  ${(value * 100).roundToInt()}%")
     Slider(value, update, Modifier.semantics { contentDescription = label }, enabled = enabled, valueRange = range)
 }
 
@@ -794,19 +793,22 @@ internal fun SettingSwitch(
     enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
-    if (LocalUiStyle.current == UiStyle.Miuix) {
-        top.yukonga.miuix.kmp.preference.SwitchPreference(
-            checked = checked, onCheckedChange = onChange, title = title,
-            summary = summary, enabled = enabled,
-        )
-        return
-    }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             summary?.let { Supporting(it) }
         }
-        Switch(checked, onChange, enabled = enabled, modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = title })
+        if (LocalUiStyle.current == UiStyle.Miuix) {
+            // Genuine Miuix switch in the app's own row layout: the MIUI look
+            // without the preference row's extra full-bleed padding, which
+            // made panels feel cramped and misaligned.
+            top.yukonga.miuix.kmp.basic.Switch(
+                checked = checked, onCheckedChange = onChange, enabled = enabled,
+                modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = title },
+            )
+        } else {
+            Switch(checked, onChange, enabled = enabled, modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = title })
+        }
     }
 }
 
