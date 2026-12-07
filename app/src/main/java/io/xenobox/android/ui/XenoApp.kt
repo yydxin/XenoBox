@@ -406,6 +406,12 @@ internal fun Panel(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalUiStyle.current == UiStyle.Miuix) {
+        top.yukonga.miuix.kmp.basic.Card(modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        }
+        return
+    }
     val shape = ContinuousCorners(28.dp)
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -659,6 +665,21 @@ internal fun formatBytes(value: Long): String {
 @Composable
 private fun AppearancePage(model: XenoViewModel, prefs: Preferences, opacity: Float) {
     Panel(opacity) {
+        Text("界面风格", style = MaterialTheme.typography.titleMedium)
+        UiStyle.entries.forEach { style ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = prefs.uiStyle == style, role = Role.RadioButton) {
+                    model.appearance.update { it.copy(uiStyle = style) }
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(prefs.uiStyle == style, onClick = null)
+                Spacer(Modifier.width(12.dp))
+                Text(if (style == UiStyle.Miuix) "MIUI（Miuix）" else style.title)
+            }
+        }
+        Supporting("MIUI 风格基于开源库 Miuix：导航栏、卡片、设置项、开关与滑杆等组件整体切换；没有对应组件的界面保持原样。")
+        HorizontalDivider()
         Text("主题模式", style = MaterialTheme.typography.titleMedium)
         ThemeMode.entries.forEach { theme ->
             Row(
@@ -754,6 +775,13 @@ private fun WallpaperPage(model: XenoViewModel, prefs: Preferences, opacity: Flo
 
 @Composable
 private fun PreferenceSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, enabled: Boolean, update: (Float) -> Unit) {
+    if (LocalUiStyle.current == UiStyle.Miuix) {
+        top.yukonga.miuix.kmp.preference.SliderPreference(
+            value = value, onValueChange = update, title = label,
+            valueText = "${(value * 100).roundToInt()}%", valueRange = range, enabled = enabled,
+        )
+        return
+    }
     Text("$label  ${(value * 100).roundToInt()}%")
     Slider(value, update, Modifier.semantics { contentDescription = label }, enabled = enabled, valueRange = range)
 }
@@ -766,6 +794,13 @@ internal fun SettingSwitch(
     enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
+    if (LocalUiStyle.current == UiStyle.Miuix) {
+        top.yukonga.miuix.kmp.preference.SwitchPreference(
+            checked = checked, onCheckedChange = onChange, title = title,
+            summary = summary, enabled = enabled,
+        )
+        return
+    }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)

@@ -44,6 +44,12 @@ import coil.request.ImageRequest
 import io.xenobox.android.data.AppearanceRepository
 import io.xenobox.android.data.Preferences
 import io.xenobox.android.data.ThemeMode
+import io.xenobox.android.data.UiStyle
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
+
+internal val LocalUiStyle = staticCompositionLocalOf { UiStyle.Material }
 
 private val Light = lightColorScheme(
     primary = Color(0xFF455E9A), onPrimary = Color.White,
@@ -80,6 +86,47 @@ fun XenoTheme(
         ThemeMode.System -> isSystemInDarkTheme()
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
+    }
+    if (prefs.uiStyle == UiStyle.Miuix) {
+        LaunchedEffect(dark) { onBarsChanged(dark) }
+        MiuixTheme(colors = if (dark) miuixDarkColorScheme() else miuixLightColorScheme()) {
+            val mc = MiuixTheme.colorScheme
+            // Keep the remaining Material widgets on the Miuix palette so both
+            // component families read as one MIUI-styled interface.
+            val mapped = if (dark) darkColorScheme(
+                primary = mc.primary, onPrimary = mc.onPrimary,
+                primaryContainer = mc.primaryContainer, onPrimaryContainer = mc.onPrimaryContainer,
+                background = mc.background, onBackground = mc.onBackground,
+                surface = mc.surface, onSurface = mc.onSurface,
+                surfaceVariant = mc.surfaceVariant, onSurfaceVariant = mc.onSurfaceVariantSummary,
+                surfaceContainerLowest = mc.surface, surfaceContainerLow = mc.surfaceContainer,
+                surfaceContainer = mc.surfaceContainer, surfaceContainerHigh = mc.surfaceContainerHigh,
+                surfaceContainerHighest = mc.surfaceContainerHighest,
+                error = mc.error, onError = mc.onError,
+                outline = mc.dividerLine, outlineVariant = mc.dividerLine, scrim = mc.windowDimming,
+            ) else lightColorScheme(
+                primary = mc.primary, onPrimary = mc.onPrimary,
+                primaryContainer = mc.primaryContainer, onPrimaryContainer = mc.onPrimaryContainer,
+                background = mc.background, onBackground = mc.onBackground,
+                surface = mc.surface, onSurface = mc.onSurface,
+                surfaceVariant = mc.surfaceVariant, onSurfaceVariant = mc.onSurfaceVariantSummary,
+                surfaceContainerLowest = mc.surface, surfaceContainerLow = mc.surfaceContainer,
+                surfaceContainer = mc.surfaceContainer, surfaceContainerHigh = mc.surfaceContainerHigh,
+                surfaceContainerHighest = mc.surfaceContainerHighest,
+                error = mc.error, onError = mc.onError,
+                outline = mc.dividerLine, outlineVariant = mc.dividerLine, scrim = mc.windowDimming,
+            )
+            MaterialExpressiveTheme(colorScheme = mapped, shapes = ContinuousShapes) {
+                CompositionLocalProvider(
+                    LocalContentColor provides mapped.onBackground,
+                    LocalVisualsActive provides visualsActive,
+                    LocalWallpaperLoader provides rememberWallpaperLoader(),
+                    LocalUiStyle provides UiStyle.Miuix,
+                    content = content,
+                )
+            }
+        }
+        return
     }
     val base = if (dark) Dark else Light
     val seed = prefs.wallpaperAccent.takeIf { prefs.wallpaperColor && prefs.wallpaper != null } ?: manualColor

@@ -44,6 +44,7 @@ import io.xenobox.android.data.BlurSettings
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.ui.graphics.Color
 import io.xenobox.android.data.Preferences
+import io.xenobox.android.data.UiStyle
 
 internal data class SettingsItem(
     val title: String,
@@ -55,6 +56,25 @@ internal data class SettingsItem(
 
 @Composable
 internal fun SettingsGroup(title: String, items: List<SettingsItem>, opacity: Float) {
+    if (LocalUiStyle.current == UiStyle.Miuix) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            top.yukonga.miuix.kmp.basic.SmallTitle(title)
+            top.yukonga.miuix.kmp.basic.Card(Modifier.fillMaxWidth()) {
+                items.forEach { item ->
+                    top.yukonga.miuix.kmp.preference.ArrowPreference(
+                        title = item.title,
+                        summary = item.summary,
+                        startAction = {
+                            Icon(painterResource(item.icon), null, Modifier.size(20.dp),
+                                tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary)
+                        },
+                        onClick = item.action,
+                    )
+                }
+            }
+        }
+        return
+    }
     val colors = MaterialTheme.colorScheme
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {

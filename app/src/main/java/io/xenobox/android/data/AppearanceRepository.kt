@@ -18,7 +18,12 @@ enum class ThemeMode(val title: String) {
     System("跟随系统"), Light("浅色"), Dark("深色")
 }
 
+enum class UiStyle(val title: String) {
+    Material("默认"), Miuix("MIUI")
+}
+
 data class Preferences(
+    val uiStyle: UiStyle = UiStyle.Material,
     val theme: ThemeMode = ThemeMode.System,
     val dynamicColor: Boolean = true,
     val wallpaperColor: Boolean = false,
@@ -37,6 +42,8 @@ class AppearanceRepository(private val context: Context) {
     private val wallpaperMutex = Mutex()
     private val mutable = MutableStateFlow(
         Preferences(
+            uiStyle = UiStyle.entries.find { it.name == prefs.getString("ui_style", null) }
+                ?: UiStyle.Material,
             theme = ThemeMode.entries.find { it.name == prefs.getString("theme", null) }
                 ?: ThemeMode.System,
             dynamicColor = prefs.getBoolean("dynamic", true),
@@ -53,13 +60,15 @@ class AppearanceRepository(private val context: Context) {
     val state = mutable.asStateFlow()
 
     internal fun exportSettings() = mutable.value.let { current ->
-        JSONObject().put("theme", current.theme.name).put("dynamic", current.dynamicColor)
+        JSONObject().put("uiStyle", current.uiStyle.name)
+            .put("theme", current.theme.name).put("dynamic", current.dynamicColor)
             .put("wallpaperColor", current.wallpaperColor).put("brightness", current.brightness.toDouble())
             .put("opacity", current.opacity.toDouble()).put("blur", current.blur.toDouble())
     }
 
     internal fun restoreSettings(settings: JSONObject) = update { current ->
         current.copy(
+            uiStyle = UiStyle.entries.find { it.name == settings.optString("uiStyle") } ?: current.uiStyle,
             theme = ThemeMode.entries.find { it.name == settings.optString("theme") } ?: current.theme,
             dynamicColor = settings.optBoolean("dynamic", current.dynamicColor),
             wallpaperColor = settings.optBoolean("wallpaperColor", current.wallpaperColor),
@@ -73,6 +82,7 @@ class AppearanceRepository(private val context: Context) {
     fun update(transform: (Preferences) -> Preferences) {
         val next = transform(mutable.value)
         prefs.edit()
+            .putString("ui_style", next.uiStyle.name)
             .putString("theme", next.theme.name)
             .putBoolean("dynamic", next.dynamicColor)
             .putBoolean("wallpaper_color", next.wallpaperColor)
