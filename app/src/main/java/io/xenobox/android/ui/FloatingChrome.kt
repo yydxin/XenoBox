@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -191,6 +192,13 @@ internal fun FloatingNavigation(
     modifier: Modifier = Modifier,
     preview: Boolean = false,
 ) {
+    // Glass styles use Glasmio's own navigation bar (liquid lens indicator,
+    // native drag-to-select), fed with the chrome backdrop so it refracts
+    // the page content scrolling beneath it.
+    if (LocalUiStyle.current.isGlass) {
+        GlassNavigationBar(selected, onSelect, modifier, preview)
+        return
+    }
     // One frosted floating bar for both styles. The Miuix FloatingNavigationBar
     // rendered as an opaque flat pill and lost the app's gaussian-blur capsule
     // (and its animated selection pill); the shared bar already follows the
@@ -281,4 +289,48 @@ private fun scrubTo(x: Float, width: Int, selected: Tab, onSelect: (Tab) -> Unit
     val index = (x / slotWidth).toInt().coerceIn(0, Tab.entries.lastIndex)
     val tab = Tab.entries[index]
     if (tab != selected) onSelect(tab)
+}
+
+/**
+ * Glasmio's own bottom navigation bar for the glass styles: liquid-glass
+ * material with the magnifying selection lens and native drag-to-select.
+ * The root bar samples the chrome backdrop (wallpaper + page content); the
+ * settings preview sits inside that layer, so it keeps the default
+ * wallpaper backdrop instead.
+ */
+@Composable
+private fun GlassNavigationBar(
+    selected: Tab,
+    onSelect: (Tab) -> Unit,
+    modifier: Modifier,
+    preview: Boolean,
+) {
+    val chromeBackdrop = if (preview) null else LocalChromeGlassBackdrop.current
+    val compactProgress = remember { mutableFloatStateOf(0f) }
+    val items = remember {
+        listOf(
+            io.github.neoruaa.glasmio.ui.GlasmioTabItem(Tab.Home, Tab.Home.title,
+                io.github.neoruaa.glasmio.icons.SfSymbol.House),
+            io.github.neoruaa.glasmio.ui.GlasmioTabItem(Tab.Config, Tab.Config.title,
+                io.github.neoruaa.glasmio.icons.SfSymbol.Layers),
+            io.github.neoruaa.glasmio.ui.GlasmioTabItem(Tab.Tools, Tab.Tools.title,
+                io.github.neoruaa.glasmio.icons.SfSymbol.SquareStack),
+            io.github.neoruaa.glasmio.ui.GlasmioTabItem(Tab.Settings, Tab.Settings.title,
+                io.github.neoruaa.glasmio.icons.SfSymbol.Gearshape),
+        )
+    }
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (chromeBackdrop != null) {
+            io.github.neoruaa.glasmio.ui.GlasmioNavigationBar(
+                items = items, selectedKey = selected, onSelected = onSelect,
+                onExpand = {}, compactProgress = compactProgress, compactSize = 48.dp,
+                backdrop = chromeBackdrop,
+            )
+        } else {
+            io.github.neoruaa.glasmio.ui.GlasmioNavigationBar(
+                items = items, selectedKey = selected, onSelected = onSelect,
+                onExpand = {}, compactProgress = compactProgress, compactSize = 48.dp,
+            )
+        }
+    }
 }
