@@ -68,11 +68,25 @@ private fun ChromeCapsule(
     val colors = MaterialTheme.colorScheme
     if (LocalUiStyle.current.isGlass) {
         // Liquid glass capsule: same shape and layout, real Glasmio material.
-        io.github.neoruaa.glasmio.glass.GlassSurface(
-            modifier.shadow(2.dp, CircleShape, clip = false), shape = CircleShape,
-            contentAlignment = Alignment.TopStart,
-        ) {
-            CompositionLocalProvider(LocalContentColor provides colors.onSurface) { content() }
+        // It samples the chrome backdrop (wallpaper + page content), so the
+        // bar refracts whatever scrolls beneath it, and it can be grabbed
+        // with a long press and dragged elastically.
+        val chromeBackdrop = LocalChromeGlassBackdrop.current
+        val surfaceModifier = modifier.shadow(2.dp, CircleShape, clip = false).glassElastic()
+        if (chromeBackdrop != null) {
+            io.github.neoruaa.glasmio.glass.GlassSurface(
+                surfaceModifier, backdrop = chromeBackdrop, shape = CircleShape,
+                contentAlignment = Alignment.TopStart,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides colors.onSurface) { content() }
+            }
+        } else {
+            io.github.neoruaa.glasmio.glass.GlassSurface(
+                surfaceModifier, shape = CircleShape,
+                contentAlignment = Alignment.TopStart,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides colors.onSurface) { content() }
+            }
         }
         return
     }
@@ -152,7 +166,7 @@ internal fun ChromeIconButton(label: String, onClick: () -> Unit, icon: @Composa
     val pressed by interactions.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) .85f else 1f,
         spring(dampingRatio = .65f, stiffness = 490f), label = "图标操作按压")
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).glassElastic().semantics { contentDescription = label },
         shape = CircleShape, interactionSource = interactions) {
         Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) { icon() }
     }

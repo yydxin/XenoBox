@@ -189,6 +189,7 @@ fun XenoApp(
         val chrome = rememberHazeState()
         val wallpaper = rememberHazeState()
         val glassBackdrop = rememberGlassBackdrop(LocalUiStyle.current.isGlass)
+        val chromeGlassBackdrop = rememberGlassBackdrop(LocalUiStyle.current.isGlass)
         val blurEnvironment = BackdropSettings(wallpaper, blur, limit)
         val chromeSource = chrome.takeIf {
             listOf(BlurTarget.Navigation, BlurTarget.Title, BlurTarget.Actions).any { blurEnvironment.radius(it) > 0.dp }
@@ -209,10 +210,15 @@ fun XenoApp(
             }
         }
         Box(Modifier.fillMaxSize().background(colors.background)) {
-            Box(Modifier.matchParentSize().recordBackdrop(chromeSource)) {
-            GlassProvider(glassBackdrop) {
+            Box(Modifier.matchParentSize()) {
+            GlassProvider(glassBackdrop, chromeGlassBackdrop) {
+                // Content layer: wallpaper + pages. The floating chrome samples
+                // THIS layer (Haze chromeSource / chrome glass backdrop), never
+                // the layer that contains the capsules themselves — sampling
+                // their own output made the bars muddy gray and static.
+                Box(Modifier.matchParentSize().recordBackdrop(chromeSource).glassSource(chromeGlassBackdrop)) {
                 Wallpaper(model.appearance, wallpaperPrefs, colors.background,
-                    Modifier.matchParentSize().recordBackdrop(wallpaperSource).glassSource(glassBackdrop), wallpaperBlur, wall.opacity)
+                    Modifier.matchParentSize().recordBackdrop(wallpaperSource), wallpaperBlur, wall.opacity)
                 val opacity = if (prefs.wallpaper != null) prefs.opacity.coerceIn(.78f, 1f) else 1f
                 val cardTarget = if (lastTab == Tab.Settings) BlurTarget.Settings else BlurTarget.Card
                 CompositionLocalProvider(
@@ -348,6 +354,7 @@ fun XenoApp(
                             }
                         }
                     }
+                }
                 }
             val tab = Tab.entries.firstOrNull { it.name == route } ?: lastTab
             val title = detail?.title ?: if (tab == Tab.Home) "XenoBox" else tab.title
@@ -525,7 +532,7 @@ internal fun ActionRow(
     }
     if (LocalUiStyle.current.isGlass) {
         io.github.neoruaa.glasmio.glass.GlassSurface(
-            Modifier.fillMaxWidth().destinationBounds(sharedRoute, shape),
+            Modifier.fillMaxWidth().destinationBounds(sharedRoute, shape).glassElastic(),
             shape = shape, onClick = action, contentAlignment = Alignment.TopStart,
         ) { rowContent() }
         return

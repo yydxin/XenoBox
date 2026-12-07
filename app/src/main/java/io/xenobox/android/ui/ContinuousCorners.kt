@@ -78,7 +78,7 @@ internal fun ContinuousButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     if (LocalUiStyle.current == UiStyle.Miuix || LocalUiStyle.current == UiStyle.LiquidMiuix) {
-        top.yukonga.miuix.kmp.basic.Button(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
+        top.yukonga.miuix.kmp.basic.Button(onClick = onClick, modifier = modifier.glassElastic(), enabled = enabled, content = content)
         return
     }
     val interactions = remember { MutableInteractionSource() }
@@ -86,6 +86,6 @@ internal fun ContinuousButton(
     val roundness by animateDpAsState(if (pressed) pressedRadius else radius, label = "按压形变")
     val scale by animateFloatAsState(if (pressed) .96f else 1f,
         spring(dampingRatio = .65f, stiffness = 500f), label = "按钮按压")
-    Button(onClick, modifier.graphicsLayer { scaleX = scale; scaleY = scale }, enabled, shape = ContinuousCorners(roundness),
+    Button(onClick, modifier.glassElastic().graphicsLayer { scaleX = scale; scaleY = scale }, enabled, shape = ContinuousCorners(roundness),
         colors = colors, interactionSource = interactions, content = content)
 }
