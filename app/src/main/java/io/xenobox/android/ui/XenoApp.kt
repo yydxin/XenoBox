@@ -218,7 +218,7 @@ fun XenoApp(
                 // their own output made the bars muddy gray and static.
                 Box(Modifier.matchParentSize().recordBackdrop(chromeSource).glassSource(chromeGlassBackdrop)) {
                 Wallpaper(model.appearance, wallpaperPrefs, colors.background,
-                    Modifier.matchParentSize().recordBackdrop(wallpaperSource), wallpaperBlur, wall.opacity)
+                    Modifier.matchParentSize().recordBackdrop(wallpaperSource).glassSource(glassBackdrop), wallpaperBlur, wall.opacity)
                 val opacity = if (prefs.wallpaper != null) prefs.opacity.coerceIn(.78f, 1f) else 1f
                 val cardTarget = if (lastTab == Tab.Settings) BlurTarget.Settings else BlurTarget.Card
                 CompositionLocalProvider(

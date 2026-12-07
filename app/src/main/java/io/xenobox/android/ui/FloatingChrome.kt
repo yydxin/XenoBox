@@ -196,12 +196,27 @@ internal fun FloatingNavigation(
                 val slot = ((maxWidth - edge * 2) / Tab.entries.size).coerceAtLeast(1.dp)
                 val progress by animateFloatAsState(selected.ordinal.toFloat(), motion.defaultSpatialSpec(), label = "导航选中位置")
                 val pillHeight = (height - 10.dp).coerceAtLeast(1.dp)
-                Box(Modifier.align(Alignment.CenterStart).offset(x = edge + slot * progress + 2.dp)
-                    .size((slot - 4.dp).coerceAtLeast(1.dp), pillHeight).background(colors.primary, CircleShape))
+                val pillModifier = Modifier.align(Alignment.CenterStart).offset(x = edge + slot * progress + 2.dp)
+                    .size((slot - 4.dp).coerceAtLeast(1.dp), pillHeight)
+                if (LocalUiStyle.current.isGlass) {
+                    // Glass styles: the selection indicator is a liquid-glass
+                    // lens sliding over the bar, not a solid color pill.
+                    val chromeBackdrop = LocalChromeGlassBackdrop.current
+                    if (chromeBackdrop != null) {
+                        io.github.neoruaa.glasmio.glass.GlassSurface(
+                            pillModifier, backdrop = chromeBackdrop, shape = CircleShape,
+                        ) {}
+                    } else {
+                        io.github.neoruaa.glasmio.glass.GlassSurface(pillModifier, shape = CircleShape) {}
+                    }
+                } else {
+                    Box(pillModifier.background(colors.primary, CircleShape))
+                }
                 Row(Modifier.fillMaxSize().padding(horizontal = edge).selectableGroup()) {
                     Tab.entries.forEach { tab ->
                         val current = tab == selected
-                        val color by animateColorAsState(if (current) colors.onPrimary else colors.onSurfaceVariant,
+                        val selectedTint = if (LocalUiStyle.current.isGlass) colors.primary else colors.onPrimary
+                        val color by animateColorAsState(if (current) selectedTint else colors.onSurfaceVariant,
                             tween(245), label = "导航前景色")
                         val interactions = remember { MutableInteractionSource() }
                         val pressed by interactions.collectIsPressedAsState()
