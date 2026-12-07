@@ -186,7 +186,7 @@ fun Project.setupApp() {
             // the version segment. Extract only the ABI suffix from the
             // current name and compose "XenoBox-<version>[-<abi>].apk".
             val abiSuffix = listOf("-arm64-v8a", "-armeabi-v7a", "-x86_64", "-x86")
-                .firstOrNull { current.contains(it) } ?: ""
+                .firstOrNull { current.contains(it) } ?: "-universal"
             impl.outputFileName.set(
                 if (isPreview) {
                     "XenoBox-" + requireMetadata().getProperty("PRE_VERSION_NAME") + abiSuffix + ".apk"
