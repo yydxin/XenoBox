@@ -1,12 +1,15 @@
 import com.android.build.api.dsl.ApplicationExtension
-import com.android.build.gradle.AbstractAppExtension
-import com.android.build.gradle.internal.api.BaseVariantOutputImpl
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import com.android.build.api.variant.impl.VariantOutputImpl
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.getByName
 import java.util.Properties
 
 private val Project.android get() = extensions.getByName<ApplicationExtension>("android")
+
+private val Project.androidComponents
+    get() = extensions.getByName<ApplicationAndroidComponentsExtension>("androidComponents")
 
 private lateinit var metadata: Properties
 
@@ -21,8 +24,8 @@ fun Project.requireMetadata(): Properties {
 
 fun Project.setupCommon() {
     android.apply {
-        buildToolsVersion = "35.0.0"
-        compileSdk = 36
+        buildToolsVersion = "36.0.0"
+        compileSdk = 37
         defaultConfig {
             minSdk = 23
             targetSdk = 35
@@ -61,28 +64,29 @@ fun Project.setupCommon() {
                 )
             )
         }
-        (this as? AbstractAppExtension)?.apply {
-            buildTypes {
-                getByName("release") {
-                    isShrinkResources = true
-                    if (System.getenv("nkmr_minify") == "0") {
-                        isShrinkResources = false
-                        isMinifyEnabled = false
-                    }
-                }
-                getByName("debug") {
-                    debuggable(true)
-                    jniDebuggable(true)
+        buildTypes {
+            getByName("release") {
+                isShrinkResources = true
+                if (System.getenv("nkmr_minify") == "0") {
+                    isShrinkResources = false
+                    isMinifyEnabled = false
                 }
             }
-            applicationVariants.forEach { variant ->
-                variant.outputs.forEach {
-                    it as BaseVariantOutputImpl
-                    it.outputFileName = it.outputFileName.replace(
-                        "app", "${project.name}-" + variant.versionName
-                    ).replace("-release", "").replace("-oss", "")
-                }
+            getByName("debug") {
+                isDebuggable = true
+                isJniDebuggable = true
             }
+        }
+    }
+    androidComponents.onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val impl = output as VariantOutputImpl
+            val versionName = output.versionName.orNull ?: ""
+            impl.outputFileName.set(
+                impl.outputFileName.get().replace(
+                    "app", "${project.name}-$versionName"
+                ).replace("-release", "").replace("-oss", "")
+            )
         }
     }
 }
@@ -129,8 +133,6 @@ fun Project.setupApp() {
     }
 
     android.apply {
-        this as AbstractAppExtension
-
         buildTypes {
             getByName("release") {
                 proguardFiles(
@@ -163,23 +165,6 @@ fun Project.setupApp() {
             }
         }
 
-        applicationVariants.all {
-            outputs.all {
-                this as BaseVariantOutputImpl
-                val isPreview = outputFileName.contains("-preview")
-                outputFileName = if (isPreview) {
-                    outputFileName.replace(
-                        project.name,
-                        "XenoBox-" + requireMetadata().getProperty("PRE_VERSION_NAME")
-                    ).replace("-preview", "")
-                } else {
-                    outputFileName.replace(project.name, "XenoBox-$versionName")
-                        .replace("-release", "")
-                        .replace("-oss", "")
-                }
-            }
-        }
-
         for (abi in listOf("Arm64", "Arm", "X64", "X86")) {
             tasks.create("assemble" + abi + "FdroidRelease") {
                 dependsOn("assembleFdroidRelease")
@@ -188,6 +173,26 @@ fun Project.setupApp() {
 
         sourceSets.getByName("main").apply {
             jniLibs.srcDir("executableSo")
+        }
+    }
+    androidComponents.onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val impl = output as VariantOutputImpl
+            val current = impl.outputFileName.get()
+            val isPreview = current.contains("-preview")
+            val versionName = output.versionName.orNull ?: ""
+            impl.outputFileName.set(
+                if (isPreview) {
+                    current.replace(
+                        project.name,
+                        "XenoBox-" + requireMetadata().getProperty("PRE_VERSION_NAME")
+                    ).replace("-preview", "")
+                } else {
+                    current.replace(project.name, "XenoBox-$versionName")
+                        .replace("-release", "")
+                        .replace("-oss", "")
+                }
+            )
         }
     }
 }
