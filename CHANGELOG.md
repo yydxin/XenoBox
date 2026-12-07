@@ -3,7 +3,7 @@
 ## 0.2.8 · MIUI（Miuix）界面风格
 
 - 外观与主题新增「界面风格」：默认 / MIUI。切换到 MIUI 后，界面整体换用开源库 Miuix（top.yukonga.miuix.kmp 0.9.3）的组件与配色：底部悬浮导航、卡片、设置分组与条目、开关、滑杆、主按钮均为 Miuix 实现，其余 Material 组件同步映射到 Miuix 色板。
-- 构建工具链升级：Gradle 9.1、AGP 9.1、Kotlin 2.4、compileSdk 37（Miuix 的接入要求）；minSdk 保持 23 不变。buildSrc 改用 AGP 9 的 androidComponents 变体 API 设置 APK 文件名。
+- 构建工具链升级：Gradle 9.3.1、AGP 9.1、Kotlin 2.4、compileSdk 37（Miuix 的接入要求）；minSdk 保持 23 不变。buildSrc 改用 AGP 9 的 androidComponents 变体 API 设置 APK 文件名。
 - Miuix 没有对应组件的界面（如各类对话框、顶部胶囊栏）保持原有实现，仅配色随 Miuix 色板。界面风格选择会持久化保存，并纳入本地备份的设置导出/恢复。
 - 已知取舍：MIUI 风格下底部导航始终显示文字标签（Miuix 组件约定）；动态取色与壁纸强调色仅作用于默认风格。
 

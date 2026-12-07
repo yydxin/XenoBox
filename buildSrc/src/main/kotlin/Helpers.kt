@@ -181,16 +181,17 @@ fun Project.setupApp() {
             val current = impl.outputFileName.get()
             val isPreview = current.contains("-preview")
             val versionName = output.versionName.orNull ?: ""
+            // Build the final name deterministically: setupCommon's rename has
+            // already run on this output, so chaining replaces would duplicate
+            // the version segment. Extract only the ABI suffix from the
+            // current name and compose "XenoBox-<version>[-<abi>].apk".
+            val abiSuffix = listOf("-arm64-v8a", "-armeabi-v7a", "-x86_64", "-x86")
+                .firstOrNull { current.contains(it) } ?: ""
             impl.outputFileName.set(
                 if (isPreview) {
-                    current.replace(
-                        project.name,
-                        "XenoBox-" + requireMetadata().getProperty("PRE_VERSION_NAME")
-                    ).replace("-preview", "")
+                    "XenoBox-" + requireMetadata().getProperty("PRE_VERSION_NAME") + abiSuffix + ".apk"
                 } else {
-                    current.replace(project.name, "XenoBox-$versionName")
-                        .replace("-release", "")
-                        .replace("-oss", "")
+                    "XenoBox-$versionName$abiSuffix.apk"
                 }
             )
         }
