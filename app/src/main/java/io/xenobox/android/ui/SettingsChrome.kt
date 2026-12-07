@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,30 +58,68 @@ internal data class SettingsItem(
 
 @Composable
 internal fun SettingsGroup(title: String, items: List<SettingsItem>, opacity: Float) {
-    if (LocalUiStyle.current == UiStyle.Miuix) {
-        // Miuix title and preference rows, but on the app's frosted surface so
-        // the group keeps the gaussian-blur background of the default style
-        // instead of an opaque flat card.
+    val uiStyle = LocalUiStyle.current
+    if (uiStyle == UiStyle.Miuix || uiStyle == UiStyle.LiquidMiuix) {
+        // Miuix title and preference rows. Default MIUI keeps the app's frosted
+        // surface; the liquid-glass variant swaps it for a real Glasmio glass
+        // surface while every row and control stays Miuix.
         val colors = MaterialTheme.colorScheme
         val shape = ContinuousCorners(24.dp)
+        val rows: @Composable () -> Unit = {
+            Column {
+                items.forEach { item ->
+                    top.yukonga.miuix.kmp.preference.ArrowPreference(
+                        title = item.title,
+                        summary = item.summary,
+                        startAction = {
+                            Icon(painterResource(item.icon), null, Modifier.size(20.dp),
+                                tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary)
+                        },
+                        onClick = item.action,
+                    )
+                }
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             top.yukonga.miuix.kmp.basic.SmallTitle(title)
-            Surface(
-                shape = shape, color = Color.Transparent, contentColor = colors.onSurface,
-                modifier = Modifier.fillMaxWidth().clip(shape)
-                    .frostedSurface(LocalBackdrop.current, BlurTarget.Settings, colors.background, colors.surfaceContainer, opacity),
-            ) {
+            if (uiStyle == UiStyle.LiquidMiuix) {
+                io.github.neoruaa.glasmio.glass.GlassSurface(Modifier.fillMaxWidth(), shape = shape,
+                    contentAlignment = Alignment.TopStart) { rows() }
+            } else {
+                Surface(
+                    shape = shape, color = Color.Transparent, contentColor = colors.onSurface,
+                    modifier = Modifier.fillMaxWidth().clip(shape)
+                        .frostedSurface(LocalBackdrop.current, BlurTarget.Settings, colors.background, colors.surfaceContainer, opacity),
+                ) { rows() }
+            }
+        }
+        return
+    }
+    if (uiStyle == UiStyle.Glasmio) {
+        // iOS-style grouped list on a liquid glass surface.
+        val colors = MaterialTheme.colorScheme
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            io.github.neoruaa.glasmio.glass.GlassSurface(Modifier.fillMaxWidth(), shape = ContinuousCorners(24.dp),
+                contentAlignment = Alignment.TopStart) {
                 Column {
                     items.forEach { item ->
-                        top.yukonga.miuix.kmp.preference.ArrowPreference(
-                            title = item.title,
-                            summary = item.summary,
-                            startAction = {
-                                Icon(painterResource(item.icon), null, Modifier.size(20.dp),
-                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary)
-                            },
-                            onClick = item.action,
-                        )
+                        Row(
+                            Modifier.fillMaxWidth().clickable { item.action() }.heightIn(min = 50.dp)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(painterResource(item.icon), null, Modifier.size(20.dp), tint = colors.primary)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.title, style = MaterialTheme.typography.titleMedium)
+                                item.summary?.let {
+                                    Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                                }
+                            }
+                            Text("›", style = MaterialTheme.typography.headlineSmall, color = colors.onSurfaceVariant)
+                        }
                     }
                 }
             }

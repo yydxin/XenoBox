@@ -87,7 +87,39 @@ fun XenoTheme(
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
-    if (prefs.uiStyle == UiStyle.Miuix) {
+    // Liquid-glass styles need API 31+; below that they fall back to the
+    // closest non-glass style and no Glasmio code is ever composed.
+    val style = when {
+        prefs.uiStyle.isGlass && !glassSupported ->
+            if (prefs.uiStyle == UiStyle.LiquidMiuix) UiStyle.Miuix else UiStyle.Material
+        else -> prefs.uiStyle
+    }
+    if (style == UiStyle.Glasmio) {
+        LaunchedEffect(dark) { onBarsChanged(dark) }
+        val accent = manualColor?.let { Color(it) }
+        val scheme = if (accent != null) {
+            io.github.neoruaa.glasmio.core.glasmioColorScheme(dark, accent)
+        } else {
+            io.github.neoruaa.glasmio.core.glasmioColorScheme(dark)
+        }
+        io.github.neoruaa.glasmio.core.GlasmioTheme(isDark = dark, colorScheme = scheme) {
+            MaterialExpressiveTheme(
+                colorScheme = scheme,
+                typography = io.github.neoruaa.glasmio.core.glasmioTypography(),
+                shapes = ContinuousShapes,
+            ) {
+                CompositionLocalProvider(
+                    LocalContentColor provides scheme.onBackground,
+                    LocalVisualsActive provides visualsActive,
+                    LocalWallpaperLoader provides rememberWallpaperLoader(),
+                    LocalUiStyle provides UiStyle.Glasmio,
+                    content = content,
+                )
+            }
+        }
+        return
+    }
+    if (style == UiStyle.Miuix || style == UiStyle.LiquidMiuix) {
         LaunchedEffect(dark) { onBarsChanged(dark) }
         MiuixTheme(colors = if (dark) miuixDarkColorScheme() else miuixLightColorScheme()) {
             val mc = MiuixTheme.colorScheme
@@ -121,7 +153,7 @@ fun XenoTheme(
                     LocalContentColor provides mapped.onBackground,
                     LocalVisualsActive provides visualsActive,
                     LocalWallpaperLoader provides rememberWallpaperLoader(),
-                    LocalUiStyle provides UiStyle.Miuix,
+                    LocalUiStyle provides style,
                     content = content,
                 )
             }

@@ -187,6 +187,7 @@ fun XenoApp(
         val limit = if (visualsActive && !reduceBlur) hardwareLimit else 0.dp
         val chrome = rememberHazeState()
         val wallpaper = rememberHazeState()
+        val glassBackdrop = rememberGlassBackdrop(LocalUiStyle.current.isGlass)
         val blurEnvironment = BackdropSettings(wallpaper, blur, limit)
         val chromeSource = chrome.takeIf {
             listOf(BlurTarget.Navigation, BlurTarget.Title, BlurTarget.Actions).any { blurEnvironment.radius(it) > 0.dp }
@@ -208,8 +209,9 @@ fun XenoApp(
         }
         Box(Modifier.fillMaxSize().background(colors.background)) {
             Box(Modifier.matchParentSize().recordBackdrop(chromeSource)) {
+            GlassProvider(glassBackdrop) {
                 Wallpaper(model.appearance, wallpaperPrefs, colors.background,
-                    Modifier.matchParentSize().recordBackdrop(wallpaperSource), wallpaperBlur, wall.opacity)
+                    Modifier.matchParentSize().recordBackdrop(wallpaperSource).glassSource(glassBackdrop), wallpaperBlur, wall.opacity)
                 val opacity = if (prefs.wallpaper != null) prefs.opacity.coerceIn(.78f, 1f) else 1f
                 val cardTarget = if (lastTab == Tab.Settings) BlurTarget.Settings else BlurTarget.Card
                 CompositionLocalProvider(
@@ -370,6 +372,7 @@ fun XenoApp(
                     shape = shape, containerColor = Color.Transparent,
                 )
             }
+            }
         }
     }
 }
@@ -406,6 +409,16 @@ internal fun Panel(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalUiStyle.current.isGlass) {
+        // Real liquid glass panel (Glasmio), same 16.dp padding rhythm.
+        io.github.neoruaa.glasmio.glass.GlassSurface(
+            modifier.fillMaxWidth(), shape = ContinuousCorners(28.dp),
+            contentAlignment = Alignment.TopStart,
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        }
+        return
+    }
     // One frosted panel for both styles: in Miuix mode the mapped Material
     // palette already carries the Miuix colors, so the panel keeps the app's
     // gaussian-blur surface and 16.dp padding instead of an opaque flat card.
@@ -495,14 +508,7 @@ internal fun ActionRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = ContinuousCorners(28.dp)
-    Surface(
-        modifier = Modifier.fillMaxWidth().destinationBounds(sharedRoute, shape).clip(shape)
-            .frostedSurface(LocalBackdrop.current, LocalCardBlurTarget.current, colors.background, colors.surface, opacity),
-        color = Color.Transparent,
-        shape = shape,
-        contentColor = colors.onSurface,
-        onClick = action,
-    ) {
+    val rowContent: @Composable () -> Unit = {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
                 Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
@@ -515,6 +521,21 @@ internal fun ActionRow(
             Text("›", style = MaterialTheme.typography.headlineSmall)
         }
     }
+    if (LocalUiStyle.current.isGlass) {
+        io.github.neoruaa.glasmio.glass.GlassSurface(
+            Modifier.fillMaxWidth().destinationBounds(sharedRoute, shape),
+            shape = shape, onClick = action, contentAlignment = Alignment.TopStart,
+        ) { rowContent() }
+        return
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth().destinationBounds(sharedRoute, shape).clip(shape)
+            .frostedSurface(LocalBackdrop.current, LocalCardBlurTarget.current, colors.background, colors.surface, opacity),
+        color = Color.Transparent,
+        shape = shape,
+        contentColor = colors.onSurface,
+        onClick = action,
+    ) { rowContent() }
 }
 
 @Composable
@@ -664,18 +685,31 @@ private fun AppearancePage(model: XenoViewModel, prefs: Preferences, opacity: Fl
     Panel(opacity) {
         Text("界面风格", style = MaterialTheme.typography.titleMedium)
         UiStyle.entries.forEach { style ->
+            val glassLocked = style.isGlass && !glassSupported
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = prefs.uiStyle == style, role = Role.RadioButton) {
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                    selected = prefs.uiStyle == style, role = Role.RadioButton, enabled = !glassLocked,
+                ) {
                     model.appearance.update { it.copy(uiStyle = style) }
                 },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(prefs.uiStyle == style, onClick = null)
+                RadioButton(prefs.uiStyle == style, onClick = null, enabled = !glassLocked)
                 Spacer(Modifier.width(12.dp))
                 Text(if (style == UiStyle.Miuix) "MIUI（Miuix）" else style.title)
+                if (glassLocked) {
+                    Spacer(Modifier.width(8.dp))
+                    Text("需 Android 12+", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
-        Supporting("MIUI 风格基于开源库 Miuix：整体换用 Miuix 配色，开关、滑杆、设置项与主按钮为 Miuix 组件；卡片与底部悬浮栏保留原有的高斯模糊磨砂效果。")
+        Supporting(when (prefs.uiStyle) {
+            UiStyle.Miuix -> "MIUI 风格基于开源库 Miuix：整体换用 Miuix 配色，开关、滑杆、设置项与主按钮为 Miuix 组件；卡片与底部悬浮栏保留原有的高斯模糊磨砂效果。"
+            UiStyle.LiquidMiuix -> "液态玻璃 + MIUI：配色与控件沿用 Miuix，卡片、设置分组与顶部/底部悬浮栏换成 Glasmio 的液态玻璃材质（需 Android 12 及以上）。"
+            UiStyle.Glasmio -> "iOS 风格基于开源库 Glasmio：液态玻璃材质搭配 iOS 配色与字体，开关、滑杆为 Glasmio 控件；强调色可在本页的主题配色中自定义（需 Android 12 及以上）。"
+            UiStyle.Material -> "默认风格：Material 3 Expressive，支持动态取色与壁纸配色。"
+        })
         HorizontalDivider()
         Text("主题模式", style = MaterialTheme.typography.titleMedium)
         ThemeMode.entries.forEach { theme ->
@@ -773,16 +807,23 @@ private fun WallpaperPage(model: XenoViewModel, prefs: Preferences, opacity: Flo
 @Composable
 private fun PreferenceSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, enabled: Boolean, update: (Float) -> Unit) {
     Text("$label  ${(value * 100).roundToInt()}%")
-    if (LocalUiStyle.current == UiStyle.Miuix) {
-        // Genuine Miuix slider, but in the app's own layout so spacing and
-        // alignment stay identical to the default style.
-        top.yukonga.miuix.kmp.basic.Slider(
-            value, update, Modifier.semantics { contentDescription = label },
-            enabled = enabled, valueRange = range,
-        )
-        return
+    when (LocalUiStyle.current) {
+        UiStyle.Miuix, UiStyle.LiquidMiuix -> {
+            // Genuine Miuix slider, but in the app's own layout so spacing and
+            // alignment stay identical to the default style.
+            top.yukonga.miuix.kmp.basic.Slider(
+                value, update, Modifier.semantics { contentDescription = label },
+                enabled = enabled, valueRange = range,
+            )
+        }
+        UiStyle.Glasmio -> {
+            io.github.neoruaa.glasmio.ui.GlasmioSlider(
+                value, update, Modifier.semantics { contentDescription = label },
+                valueRange = range, enabled = enabled,
+            )
+        }
+        else -> Slider(value, update, Modifier.semantics { contentDescription = label }, enabled = enabled, valueRange = range)
     }
-    Slider(value, update, Modifier.semantics { contentDescription = label }, enabled = enabled, valueRange = range)
 }
 
 @Composable
@@ -798,16 +839,25 @@ internal fun SettingSwitch(
             Text(title, style = MaterialTheme.typography.titleMedium)
             summary?.let { Supporting(it) }
         }
-        if (LocalUiStyle.current == UiStyle.Miuix) {
-            // Genuine Miuix switch in the app's own row layout: the MIUI look
-            // without the preference row's extra full-bleed padding, which
-            // made panels feel cramped and misaligned.
-            top.yukonga.miuix.kmp.basic.Switch(
-                checked = checked, onCheckedChange = onChange, enabled = enabled,
-                modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = title },
-            )
-        } else {
-            Switch(checked, onChange, enabled = enabled, modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = title })
+        when (LocalUiStyle.current) {
+            UiStyle.Miuix, UiStyle.LiquidMiuix -> {
+                // Genuine Miuix switch in the app's own row layout: the MIUI look
+                // without the preference row's extra full-bleed padding, which
+                // made panels feel cramped and misaligned.
+                top.yukonga.miuix.kmp.basic.Switch(
+                    checked = checked, onCheckedChange = onChange, enabled = enabled,
+                    modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = title },
+                )
+            }
+            UiStyle.Glasmio -> {
+                io.github.neoruaa.glasmio.ui.GlasmioSwitch(
+                    checked = checked, onCheckedChange = onChange, enabled = enabled,
+                    modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = title },
+                )
+            }
+            else -> {
+                Switch(checked, onChange, enabled = enabled, modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = title })
+            }
         }
     }
 }

@@ -77,7 +77,7 @@ internal fun ContinuousButton(
     colors: ButtonColors = ButtonDefaults.buttonColors(),
     content: @Composable RowScope.() -> Unit,
 ) {
-    if (LocalUiStyle.current == UiStyle.Miuix) {
+    if (LocalUiStyle.current == UiStyle.Miuix || LocalUiStyle.current == UiStyle.LiquidMiuix) {
         top.yukonga.miuix.kmp.basic.Button(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
         return
     }

@@ -70,6 +70,7 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:1.6.10")
     implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.3")
     implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.3")
+    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.6")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
     testImplementation("junit:junit:4.13.2")

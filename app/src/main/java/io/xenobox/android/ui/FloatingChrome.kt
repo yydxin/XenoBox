@@ -66,6 +66,16 @@ private fun ChromeCapsule(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    if (LocalUiStyle.current.isGlass) {
+        // Liquid glass capsule: same shape and layout, real Glasmio material.
+        io.github.neoruaa.glasmio.glass.GlassSurface(
+            modifier.shadow(2.dp, CircleShape, clip = false), shape = CircleShape,
+            contentAlignment = Alignment.TopStart,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides colors.onSurface) { content() }
+        }
+        return
+    }
     Box(modifier.shadow(2.dp, CircleShape, clip = false).clip(CircleShape)
         .frostedSurface(backdrop, target, colors.background, colors.surfaceContainer, fallbackOpacity)) {
         CompositionLocalProvider(LocalContentColor provides colors.onSurface) { content() }

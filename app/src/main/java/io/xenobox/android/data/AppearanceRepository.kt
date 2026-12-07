@@ -19,7 +19,7 @@ enum class ThemeMode(val title: String) {
 }
 
 enum class UiStyle(val title: String) {
-    Material("默认"), Miuix("MIUI")
+    Material("默认"), Miuix("MIUI"), LiquidMiuix("液态玻璃 + MIUI"), Glasmio("iOS（液态玻璃）")
 }
 
 data class Preferences(

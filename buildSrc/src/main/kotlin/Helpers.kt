@@ -26,6 +26,7 @@ fun Project.setupCommon() {
     android.apply {
         buildToolsVersion = "36.0.0"
         compileSdk = 37
+        compileSdkMinor = 1
         defaultConfig {
             minSdk = 23
             targetSdk = 35
