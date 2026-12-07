@@ -63,6 +63,7 @@ private fun ChromeCapsule(
     target: BlurTarget,
     fallbackOpacity: Float,
     modifier: Modifier = Modifier,
+    inPreview: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -70,8 +71,10 @@ private fun ChromeCapsule(
         // Liquid glass capsule: same shape and layout, real Glasmio material.
         // It samples the chrome backdrop (wallpaper + page content), so the
         // bar refracts whatever scrolls beneath it, and it can be grabbed
-        // with a long press and dragged elastically.
-        val chromeBackdrop = LocalChromeGlassBackdrop.current
+        // with a long press and dragged elastically. Preview instances sit
+        // INSIDE the recorded content layer, so they must not sample it
+        // (self-sampling crashes); they fall back to the wallpaper backdrop.
+        val chromeBackdrop = if (inPreview) null else LocalChromeGlassBackdrop.current
         val surfaceModifier = modifier.shadow(2.dp, CircleShape, clip = false).glassElastic()
         if (chromeBackdrop != null) {
             io.github.neoruaa.glasmio.glass.GlassSurface(
@@ -190,7 +193,7 @@ internal fun FloatingNavigation(
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        ChromeCapsule(backdrop, BlurTarget.Navigation, .88f, Modifier.widthIn(max = 414.dp).fillMaxWidth().height(height)) {
+        ChromeCapsule(backdrop, BlurTarget.Navigation, .88f, Modifier.widthIn(max = 414.dp).fillMaxWidth().height(height), inPreview = preview) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val edge = 4.dp
                 val slot = ((maxWidth - edge * 2) / Tab.entries.size).coerceAtLeast(1.dp)
