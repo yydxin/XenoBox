@@ -349,7 +349,6 @@ fun XenoApp(
                         }
                     }
                 }
-            }
             val tab = Tab.entries.firstOrNull { it.name == route } ?: lastTab
             val title = detail?.title ?: if (tab == Tab.Home) "XenoBox" else tab.title
             FloatingHeader(
@@ -372,6 +371,7 @@ fun XenoApp(
                     ),
                     shape = shape, containerColor = Color.Transparent,
                 )
+            }
             }
             }
         }
