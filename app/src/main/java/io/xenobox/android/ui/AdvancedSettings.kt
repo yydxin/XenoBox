@@ -272,7 +272,12 @@ private fun GroupDialog(group: ConfigurationGroup?, subscription: SubscriptionEd
                         SettingSwitch("仅在连接时更新", null, settings.onlyWhenConnected) { settings = settings.copy(onlyWhenConnected = it) }
                         OutlinedTextField(settings.userAgent, { settings = settings.copy(userAgent = it) },
                             label = { Text("订阅 User-Agent") }, singleLine = true)
+                        OutlinedTextField(settings.customHeaders, { settings = settings.copy(customHeaders = it) },
+                            label = { Text("自定义请求头（每行一个 Key: Value）") }, singleLine = false, minLines = 2)
                         SettingSwitch("自动更新", null, settings.autoUpdate) { settings = settings.copy(autoUpdate = it) }
+                        SettingSwitch("更新后测速清理", "更新完成后自动测速，删除失效节点并按延迟排序", settings.postUpdatePipeline) {
+                            settings = settings.copy(postUpdatePipeline = it)
+                        }
                         OutlinedTextField(interval, { interval = it }, label = { Text("更新间隔（分钟）") }, singleLine = true)
                     }
                 }
