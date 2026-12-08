@@ -508,7 +508,8 @@ private fun SubscriptionDeletionDialog(
 
 private val MenuPanelWidth = 248.dp
 
-/** 菜单浮层的开合动画容器：从右上角缩放+淡入，像系统文件管理器的弹出菜单。 */
+/** 菜单浮层的开合动画容器：只做淡入淡出。缩放/位移变换会让磨砂/玻璃采样面
+ * 与采样源错位，画出双层重影（0.2.21 实测），所以不用变换动画。 */
 @Composable
 private fun MenuOverlayPanel(
     visible: Boolean,
@@ -517,11 +518,8 @@ private fun MenuOverlayPanel(
 ) {
     Box(modifier) {
         AnimatedVisibility(visible,
-            enter = fadeIn(tween(140)) + scaleIn(tween(190), initialScale = .86f,
-                transformOrigin = TransformOrigin(1f, 0f)) +
-                slideInVertically(tween(190)) { -it / 5 },
-            exit = fadeOut(tween(110)) + scaleOut(tween(150), targetScale = .92f,
-                transformOrigin = TransformOrigin(1f, 0f)),
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(110)),
         ) { content() }
     }
 }
@@ -531,18 +529,19 @@ private fun MenuOverlayPanel(
 internal fun MenuPanelShell(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = ContinuousCorners(22.dp)
+    // 注意：不要给采样面加 animateContentSize 或阴影——尺寸动画层与采样层
+    // 尺寸不一致时会画出大一圈的重影边框（0.2.21 实测，全主题通病）。
     if (LocalUiStyle.current.isGlass) {
         io.github.neoruaa.glasmio.glass.GlassSurface(
-            modifier.width(MenuPanelWidth).animateContentSize(),
+            modifier.width(MenuPanelWidth),
             shape = shape, contentAlignment = Alignment.TopStart,
         ) { content() }
         return
     }
     Surface(
-        modifier = modifier.width(MenuPanelWidth).animateContentSize().clip(shape)
+        modifier = modifier.width(MenuPanelWidth).clip(shape)
             .frostedSurface(LocalBackdrop.current, BlurTarget.Menu, colors.background, colors.surface, 1f),
         shape = shape, color = Color.Transparent, contentColor = colors.onSurface,
-        shadowElevation = 8.dp,
     ) { content() }
 }
 
