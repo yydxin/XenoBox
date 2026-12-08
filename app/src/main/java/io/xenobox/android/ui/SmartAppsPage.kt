@@ -561,7 +561,8 @@ private fun AppVpnSettings(
     model: XenoViewModel,
 ) {
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    Surface(shape = ContinuousCorners(24.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = opacity)) {
+    val cardShape = ContinuousCorners(24.dp)
+    val cardContent: @Composable () -> Unit = {
         Column {
             Surface(onClick = onToggle, color = Color.Transparent, shape = ContinuousCorners(24.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 14.dp),
@@ -587,6 +588,19 @@ private fun AppVpnSettings(
                     Supporting("名单内 ${routing.packages.size} 项 · ${timing}")
                 }
             }
+        }
+    }
+    val colors = MaterialTheme.colorScheme
+    if (LocalUiStyle.current.isGlass) {
+        io.github.neoruaa.glasmio.glass.GlassSurface(
+            Modifier.fillMaxWidth(), shape = cardShape, contentAlignment = Alignment.TopStart,
+        ) { cardContent() }
+    } else {
+        Surface(shape = cardShape, color = Color.Transparent,
+            modifier = Modifier.fillMaxWidth().clip(cardShape)
+                .frostedSurface(LocalBackdrop.current, LocalCardBlurTarget.current,
+                    colors.background, colors.surface, opacity)) {
+            cardContent()
         }
     }
 }

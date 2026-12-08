@@ -467,8 +467,8 @@ private fun HomePage(
             TextButton(onClick = logs) { Text("查看运行日志") }
         }
     }
-    Surface(onClick = test, enabled = latency != Latency.Running, modifier = Modifier.fillMaxWidth(),
-        shape = ContinuousCorners(28.dp), color = colors.surface.copy(alpha = opacity), contentColor = colors.onSurface) {
+    val testShape = ContinuousCorners(28.dp)
+    val testContent: @Composable () -> Unit = {
         Row(Modifier.padding(16.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_baseline_speed_24), null, tint = colors.primary)
             Spacer(Modifier.width(12.dp))
@@ -484,6 +484,21 @@ private fun HomePage(
                     is Latency.Failed -> result.title
                 }, color = colors.primary)
             }
+        }
+    }
+    if (LocalUiStyle.current.isGlass) {
+        io.github.neoruaa.glasmio.glass.GlassSurface(
+            Modifier.fillMaxWidth().glassElastic(),
+            shape = testShape,
+            onClick = { if (latency != Latency.Running) test() },
+            contentAlignment = Alignment.TopStart,
+        ) { testContent() }
+    } else {
+        Surface(onClick = test, enabled = latency != Latency.Running,
+            modifier = Modifier.fillMaxWidth().clip(testShape)
+                .frostedSurface(LocalBackdrop.current, LocalCardBlurTarget.current, colors.background, colors.surface, opacity),
+            shape = testShape, color = Color.Transparent, contentColor = colors.onSurface) {
+            testContent()
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

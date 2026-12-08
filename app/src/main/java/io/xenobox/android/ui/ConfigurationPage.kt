@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -160,15 +161,37 @@ internal fun ConfigurationPage(
                 items(groups, key = { it.id }) { item ->
                     val colors = MaterialTheme.colorScheme
                     val active = item.id == current?.id
-                    Surface(onClick = { model.selectGroup(item.id) }, modifier = Modifier.animateItem(),
-                        shape = ContinuousCorners(18.dp),
-                        color = if (active) colors.primary else colors.surface,
-                        contentColor = if (active) colors.onPrimary else colors.onSurface) {
+                    val chipShape = ContinuousCorners(18.dp)
+                    val chipLabel: @Composable (Color) -> Unit = { textColor ->
                         Box(Modifier.widthIn(max = 150.dp).heightIn(min = 48.dp).padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center) {
                             androidx.compose.animation.Crossfade(item.name, label = "分组名称") {
-                                Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, color = textColor)
                             }
+                        }
+                    }
+                    if (LocalUiStyle.current.isGlass) {
+                        io.github.neoruaa.glasmio.glass.GlassSurface(
+                            Modifier.animateItem(), shape = chipShape,
+                            onClick = { model.selectGroup(item.id) },
+                            contentAlignment = Alignment.TopStart,
+                        ) {
+                            if (active) Box(Modifier.matchParentSize()
+                                .background(colors.primary.copy(alpha = .88f), chipShape))
+                            chipLabel(if (active) colors.onPrimary else colors.onSurface)
+                        }
+                    } else if (active) {
+                        Surface(onClick = { model.selectGroup(item.id) }, modifier = Modifier.animateItem(),
+                            shape = chipShape, color = colors.primary, contentColor = colors.onPrimary) {
+                            chipLabel(colors.onPrimary)
+                        }
+                    } else {
+                        Surface(onClick = { model.selectGroup(item.id) },
+                            modifier = Modifier.animateItem().clip(chipShape)
+                                .frostedSurface(LocalBackdrop.current, LocalCardBlurTarget.current,
+                                    colors.background, colors.surface, opacity),
+                            shape = chipShape, color = Color.Transparent, contentColor = colors.onSurface) {
+                            chipLabel(colors.onSurface)
                         }
                     }
                 }
