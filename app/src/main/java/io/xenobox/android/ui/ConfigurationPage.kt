@@ -12,6 +12,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
@@ -566,10 +567,14 @@ internal fun MenuPanelShell(modifier: Modifier = Modifier, content: @Composable 
         ) { content() }
         return
     }
+    // 平色背景（如 MIUI 的浅灰底）上磨砂面与背景几乎同色，必须有边框+轻阴影
+    // 才能读出面板边界，否则菜单项像直接浮在卡片上、位置显得不对（0.2.23 视频实测）。
     Surface(
         modifier = modifier.width(MenuPanelWidth).clip(shape)
             .frostedSurface(LocalBackdrop.current, BlurTarget.Menu, colors.background, colors.surface, 1f),
         shape = shape, color = Color.Transparent, contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f)),
+        shadowElevation = 3.dp,
     ) { content() }
 }
 
