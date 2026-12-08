@@ -14,9 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
-import kotlinx.coroutines.delay
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -362,17 +359,16 @@ internal fun ConfigurationPage(
         }
     }
 
-        // ── 菜单浮层：真悬浮 Popup 窗口里的小块锚定面板，点空白处关闭 ──
+        // ── 菜单浮层：小块锚定面板（跟随主题/液态玻璃，带开合动画），点空白处关闭 ──
         val anyMenuOpen = topEntries != null || groupEntries != null ||
             groupMenu == ConfigMenu.History || nodeEntries != null
-        FloatingMenuHost(anyMenuOpen, onDismiss = {
-            top = null; groupMenu = null; nodeMenu = null
-        }) {
-        Box(Modifier.fillMaxSize().clickable(
-            interactionSource = remember { MutableInteractionSource() }, indication = null,
-        ) {
-            top = null; groupMenu = null; nodeMenu = null
-        })
+        if (anyMenuOpen) {
+            Box(Modifier.fillMaxSize().clickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+            ) {
+                top = null; groupMenu = null; nodeMenu = null
+            })
+        }
         MenuOverlayPanel(visible = topEntries != null,
             modifier = Modifier.align(Alignment.TopEnd)
                 .padding(top = padding.calculateTopPadding() + 6.dp, end = 16.dp)) {
@@ -409,7 +405,6 @@ internal fun ConfigurationPage(
                 menuOffset(nodeAnchor, MenuPanelWidth, 44.dp * (nodeEntries?.size ?: 0) + 12.dp)
             }) {
             nodeEntries?.let { MenuPanel(it, buttonEnabled) }
-        }
         }
     }
 
@@ -558,28 +553,6 @@ private fun MenuOverlayPanel(
     }
 }
 
-/** 真悬浮层宿主：菜单渲染在独立的 Popup 窗口里（全屏窗口、坐标与页面根一致，
- * 采样不错位），浮在页面、顶栏、底栏之上，带真实窗口阴影；返回键走
- * onDismissRequest，点空白处由内容里的透明层处理。全部菜单关闭后延迟
- * 220ms 再卸载窗口，让收起动画播完。 */
-@Composable
-private fun FloatingMenuHost(
-    anyOpen: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
-) {
-    var mounted by remember { mutableStateOf(false) }
-    LaunchedEffect(anyOpen) {
-        if (anyOpen) mounted = true
-        else if (mounted) { delay(220); mounted = false }
-    }
-    if (mounted) {
-        Popup(onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
-            Box(Modifier.fillMaxSize()) { content() }
-        }
-    }
-}
-
 /** 菜单面板外壳：默认/MIUI 走中性磨砂面，玻璃风格走液态玻璃，宽度固定便于锚点计算。 */
 @Composable
 internal fun MenuPanelShell(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -601,7 +574,7 @@ internal fun MenuPanelShell(modifier: Modifier = Modifier, content: @Composable 
             .frostedSurface(LocalBackdrop.current, BlurTarget.Menu, colors.background, colors.surface, 1f),
         shape = shape, color = Color.Transparent, contentColor = colors.onSurface,
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f)),
-        shadowElevation = 6.dp,
+        shadowElevation = 3.dp,
     ) { content() }
 }
 
