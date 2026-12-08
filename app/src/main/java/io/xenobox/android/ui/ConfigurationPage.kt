@@ -22,6 +22,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToInt
+import androidx.compose.animation.expandIn
+import androidx.compose.animation.shrinkOut
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -508,19 +514,41 @@ private fun SubscriptionDeletionDialog(
 
 private val MenuPanelWidth = 248.dp
 
-/** 菜单浮层的开合动画容器：只做淡入淡出。缩放/位移变换会让磨砂/玻璃采样面
- * 与采样源错位，画出双层重影（0.2.21 实测），所以不用变换动画。 */
+/** 菜单浮层的开合动画容器：用「尺寸展开」动画（真实布局尺寸逐帧变化，采样面
+ * 每帧按真实边界重新采样，不会错位）；缩放/位移等变换动画会让采样错位画出
+ * 重影（0.2.21 实测），禁用。动画风格按主题区分：
+ * 默认=Material 强调曲线展开；MIUI=带轻微回弹的弹簧；液态+MIUI=回弹更强；
+ * iOS=更快更脆的弹簧弹出。统一从右上角（锚点角）展开/收起。 */
 @Composable
 private fun MenuOverlayPanel(
     visible: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val enter = when (LocalUiStyle.current) {
+        UiStyle.Material -> fadeIn(tween(130)) + expandIn(
+            animationSpec = tween(210, easing = FastOutSlowInEasing),
+            expandFrom = Alignment.TopEnd,
+        ) { IntSize(it.width / 3, it.height / 3) }
+        UiStyle.Miuix -> fadeIn(tween(130)) + expandIn(
+            animationSpec = spring(dampingRatio = .72f, stiffness = Spring.StiffnessMediumLow),
+            expandFrom = Alignment.TopEnd,
+        ) { IntSize(it.width / 3, it.height / 3) }
+        UiStyle.LiquidMiuix -> fadeIn(tween(130)) + expandIn(
+            animationSpec = spring(dampingRatio = .55f, stiffness = Spring.StiffnessMediumLow),
+            expandFrom = Alignment.TopEnd,
+        ) { IntSize(it.width / 4, it.height / 4) }
+        UiStyle.Glasmio -> fadeIn(tween(110)) + expandIn(
+            animationSpec = spring(dampingRatio = .66f, stiffness = Spring.StiffnessMedium),
+            expandFrom = Alignment.TopEnd,
+        ) { IntSize(it.width / 4, it.height / 4) }
+    }
+    val exit = fadeOut(tween(100)) + shrinkOut(
+        animationSpec = tween(150, easing = FastOutLinearInEasing),
+        shrinkTowards = Alignment.TopEnd,
+    ) { IntSize(it.width / 3, it.height / 3) }
     Box(modifier) {
-        AnimatedVisibility(visible,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(110)),
-        ) { content() }
+        AnimatedVisibility(visible, enter = enter, exit = exit) { content() }
     }
 }
 
