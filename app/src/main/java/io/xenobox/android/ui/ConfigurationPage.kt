@@ -8,7 +8,19 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.PersistableBundle
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -87,6 +99,11 @@ internal fun ConfigurationPage(
     var groupMenu by rememberSaveable(groupId) { mutableStateOf<ConfigMenu?>(null) }
     var query by rememberSaveable(groupId) { mutableStateOf("") }
     var nodeMenu by rememberSaveable(groupId) { mutableStateOf<Long?>(null) }
+    // 菜单浮层的锚点（触发按钮右下角，相对组合根的坐标）与宿主范围
+    var groupAnchor by remember { mutableStateOf(Offset.Zero) }
+    var nodeAnchor by remember { mutableStateOf(Offset.Zero) }
+    var hostOrigin by remember { mutableStateOf(Offset.Zero) }
+    var hostSize by remember { mutableStateOf(IntSize.Zero) }
     var manual by rememberSaveable { mutableStateOf<ManualProtocol?>(null) }
     var renameGroup by rememberSaveable { mutableStateOf(false) }
     var rename by remember { mutableStateOf<ConfigurationNode?>(null) }
@@ -112,49 +129,110 @@ internal fun ConfigurationPage(
     val padding = LocalPagePadding.current
     val state = rememberLazyListState()
     LaunchedEffect(top) {
-        if (top != null && state.firstVisibleItemIndex > 0) state.animateScrollToItem(0)
+        if (top == ConfigMenu.Search && state.firstVisibleItemIndex > 0) state.animateScrollToItem(0)
     }
+    LaunchedEffect(state.isScrollInProgress) {
+        if (state.isScrollInProgress) {
+            groupMenu = null
+            nodeMenu = null
+            if (top != null && top != ConfigMenu.Search) top = null
+        }
+    }
+    // 顶部菜单（＋ / ⋮）的条目，渲染在页首右上角的小浮层里
+    val topEntries: List<Pair<String, () -> Unit>>? = when (top) {
+        ConfigMenu.Add -> listOf(
+            "扫描二维码" to { top = null; scanQr() },
+            "从剪切板导入" to { top = null; model.parseConfiguration(SagerNet.getClipboardText()) },
+            "从文件中导入" to { top = null; importFile() },
+            "手动输入 ›" to { top = ConfigMenu.Manual },
+        )
+        ConfigMenu.More -> listOf(
+            "更新当前组订阅" to { top = null; launchUpdate() },
+            "清空流量统计数据" to { top = null; clearTraffic = true },
+            "删除重复的服务器" to { top = null; current?.let { model.prepareRemoval(it.id, Removal.Duplicate) }; Unit },
+            "TCPing" to { top = null; current?.let { model.testGroup(it.id, false) }; Unit },
+            "URL Test" to { top = null; current?.let { model.testGroup(it.id, true) }; Unit },
+            "清理测试结果" to { top = null; current?.let { model.clearGroupTests(it.id) }; Unit },
+            "清理不可用配置" to { top = null; current?.let { model.prepareRemoval(it.id, Removal.Failed) }; Unit },
+            (if (favoritesOnly) "显示所有配置" else "只显示收藏") to {
+                favoritesOnly = !favoritesOnly
+                top = null
+            },
+            "排序 ›" to { top = ConfigMenu.Order },
+        )
+        ConfigMenu.Order -> listOf(
+            "原始顺序" to GroupOrder.ORIGIN, "按名称" to GroupOrder.BY_NAME, "按延迟" to GroupOrder.BY_DELAY
+        ).map { (name, order) ->
+            (if (current?.order == order) "✓ $name" else name) to {
+                current?.let { model.orderGroup(it.id, order) }; top = null
+            }
+        }
+        ConfigMenu.Manual -> ManualProtocol.entries.map { protocol ->
+            protocol.title to { manual = protocol; top = null }
+        }
+        else -> null
+    }
+    // 分组菜单（订阅卡片 ⋮）的条目，锚定在按钮下方的小浮层里
+    val groupEntries: List<Pair<String, () -> Unit>>? = when (groupMenu) {
+        ConfigMenu.Group -> buildList {
+            if (current?.quota != null) {
+                add("分享订阅 ›" to { groupMenu = ConfigMenu.Share })
+                add("更新记录" to { groupMenu = ConfigMenu.History })
+            }
+            add("导出 ›" to { groupMenu = ConfigMenu.Export })
+            add("清空" to {
+                groupMenu = null
+                current?.let { model.prepareRemoval(it.id, Removal.Clear) }
+            })
+            if (current?.quota != null && !current.defaultGroup) add("删除订阅" to {
+                groupMenu = null
+                current?.let { model.prepareSubscriptionDeletion(it.id) }
+            })
+        }
+        ConfigMenu.Share, ConfigMenu.Export -> {
+            val share = groupMenu == ConfigMenu.Share
+            listOf(
+                "‹ 返回" to { groupMenu = ConfigMenu.Group },
+                "导出到剪切板" to { groupMenu = null; current?.let { model.prepareExport(it.id, share, ExportFormat.Clipboard) } },
+                (if (share) "二维码" else "导出到文件") to {
+                    groupMenu = null
+                    current?.let { model.prepareExport(it.id, share, if (share) ExportFormat.QR else ExportFormat.File) }
+                },
+            )
+        }
+        else -> null
+    }
+    val nodeMenuNode = nodes.firstOrNull { it.id == nodeMenu }
+    val nodeEntries: List<Pair<String, () -> Unit>>? = nodeMenuNode?.let { node ->
+        listOf(
+            (if (node.id in favorites) "取消收藏" else "收藏") to { model.toggleFavorite(node.id); nodeMenu = null },
+            "自定义名称" to { rename = node; nodeMenu = null },
+            "删除" to { deletion = node; nodeMenu = null },
+        )
+    }
+    val density = LocalDensity.current
+    fun menuOffset(anchorBottomRight: Offset, panelWidth: Dp, panelHeight: Dp): IntOffset {
+        val local = anchorBottomRight - hostOrigin
+        val widthPx = with(density) { panelWidth.roundToPx() }
+        val heightPx = with(density) { panelHeight.roundToPx() }
+        val gap = with(density) { 4.dp.roundToPx() }
+        val margin = with(density) { 8.dp.roundToPx() }
+        val x = (local.x - widthPx).coerceIn(margin.toFloat(),
+            (hostSize.width - widthPx - margin).toFloat().coerceAtLeast(margin.toFloat()))
+        val y = (local.y + gap).coerceAtMost(
+            (hostSize.height - heightPx - margin).toFloat().coerceAtLeast(0f))
+        return IntOffset(x.roundToInt(), y.roundToInt())
+    }
+    Box(Modifier.fillMaxSize().onGloballyPositioned {
+        hostOrigin = it.positionInRoot()
+        hostSize = it.size
+    }) {
     LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
         top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 12.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        item(key = "topmenu") {
-            androidx.compose.animation.AnimatedContent(top, label = "配置菜单") { menu ->
-                when (menu) {
-                ConfigMenu.Search -> OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
-                    singleLine = true, label = { Text("搜索当前分组") })
-                ConfigMenu.Add -> InlineMenu(listOf(
-                    "扫描二维码" to { top = null; scanQr() },
-                    "从剪切板导入" to { top = null; model.parseConfiguration(SagerNet.getClipboardText()) },
-                    "从文件中导入" to { top = null; importFile() },
-                    "手动输入 ›" to { top = ConfigMenu.Manual },
-                ), buttonEnabled)
-                ConfigMenu.More -> InlineMenu(listOf(
-                    "更新当前组订阅" to { top = null; launchUpdate() },
-                    "清空流量统计数据" to { top = null; clearTraffic = true },
-                    "删除重复的服务器" to { top = null; current?.let { model.prepareRemoval(it.id, Removal.Duplicate) }; Unit },
-                    "TCPing" to { top = null; current?.let { model.testGroup(it.id, false) }; Unit },
-                    "URL Test" to { top = null; current?.let { model.testGroup(it.id, true) }; Unit },
-                    "清理测试结果" to { top = null; current?.let { model.clearGroupTests(it.id) }; Unit },
-                    "清理不可用配置" to { top = null; current?.let { model.prepareRemoval(it.id, Removal.Failed) }; Unit },
-                    (if (favoritesOnly) "显示所有配置" else "只显示收藏") to {
-                        favoritesOnly = !favoritesOnly
-                        top = null
-                    },
-                    "排序 ›" to { top = ConfigMenu.Order },
-                ), buttonEnabled)
-                ConfigMenu.Order -> InlineMenu(listOf(
-                    "原始顺序" to GroupOrder.ORIGIN, "按名称" to GroupOrder.BY_NAME, "按延迟" to GroupOrder.BY_DELAY
-                ).map { (name, order) ->
-                    (if (current?.order == order) "✓ $name" else name) to {
-                        current?.let { model.orderGroup(it.id, order) }; top = null
-                    }
-                })
-                ConfigMenu.Manual -> InlineMenu(ManualProtocol.entries.map { protocol ->
-                    protocol.title to { manual = protocol; top = null }
-                })
-                else -> Unit
-                }
-            }
+        if (top == ConfigMenu.Search) item(key = "topmenu") {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                singleLine = true, label = { Text("搜索当前分组") })
         }
         item(key = "groups") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -224,51 +302,14 @@ internal fun ConfigurationPage(
                         if (current.quota != null) {
                             IconButton(shape = ContinuousCorners(18.dp), onClick = ::launchUpdate, enabled = buttonEnabled) { Icon(Icons.Default.Refresh, "刷新订阅") }
                         }
-                        IconButton(shape = ContinuousCorners(18.dp), onClick = { groupMenu = if (groupMenu == null) ConfigMenu.Group else null }) {
+                        IconButton(shape = ContinuousCorners(18.dp),
+                            modifier = Modifier.onGloballyPositioned {
+                                groupAnchor = it.positionInRoot() +
+                                    Offset(it.size.width.toFloat(), it.size.height.toFloat())
+                            },
+                            onClick = { groupMenu = if (groupMenu == null) ConfigMenu.Group else null }) {
                             Icon(Icons.Default.MoreVert, "分组更多菜单")
                         }
-                    }
-                    when (groupMenu) {
-                        ConfigMenu.Group -> InlineMenu(buildList {
-                            if (current.quota != null) {
-                                add("分享订阅 ›" to { groupMenu = ConfigMenu.Share })
-                                add("更新记录" to { groupMenu = ConfigMenu.History })
-                            }
-                            add("导出 ›" to { groupMenu = ConfigMenu.Export })
-                            add("清空" to {
-                                groupMenu = null
-                                model.prepareRemoval(current.id, Removal.Clear)
-                            })
-                            if (current.quota != null && !current.defaultGroup) add("删除订阅" to {
-                                groupMenu = null
-                                model.prepareSubscriptionDeletion(current.id)
-                            })
-                        }, buttonEnabled)
-                        ConfigMenu.History -> {
-                            val records = history.filter { it.groupId == current.id }
-                            Text("订阅更新记录", style = MaterialTheme.typography.titleMedium)
-                            if (records.isEmpty()) Supporting("暂无本地更新记录")
-                            for (record in records) {
-                                val date = DateTimeFormatter.ofPattern("MM-dd HH:mm")
-                                    .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(record.time))
-                                Supporting(if (record.failure == null)
-                                    "$date · 新增 ${record.added} · 删除 ${record.removed} · 修改 ${record.modified}"
-                                else "$date · 失败 · ${record.failure}")
-                            }
-                            TextButton(onClick = { groupMenu = ConfigMenu.Group }) { Text("返回菜单") }
-                        }
-                        ConfigMenu.Share, ConfigMenu.Export -> {
-                            val share = groupMenu == ConfigMenu.Share
-                            InlineMenu(listOf(
-                                "‹ 返回" to { groupMenu = ConfigMenu.Group },
-                                "导出到剪切板" to { groupMenu = null; model.prepareExport(current.id, share, ExportFormat.Clipboard) },
-                                (if (share) "二维码" else "导出到文件") to {
-                                    groupMenu = null
-                                    model.prepareExport(current.id, share, if (share) ExportFormat.QR else ExportFormat.File)
-                                },
-                            ), buttonEnabled)
-                        }
-                        else -> Unit
                     }
                     current.quota?.let { QuotaRow(it) }
                 }
@@ -296,17 +337,66 @@ internal fun ConfigurationPage(
                             }
                         }
                         if (node.id in favorites) Icon(Icons.Default.Star, "已收藏", tint = MaterialTheme.colorScheme.primary)
-                        IconButton(shape = ContinuousCorners(18.dp), onClick = { nodeMenu = if (nodeMenu == node.id) null else node.id }) {
+                        IconButton(shape = ContinuousCorners(18.dp),
+                            modifier = Modifier.onGloballyPositioned {
+                                if (nodeMenu == node.id) nodeAnchor = it.positionInRoot() +
+                                    Offset(it.size.width.toFloat(), it.size.height.toFloat())
+                            },
+                            onClick = { nodeMenu = if (nodeMenu == node.id) null else node.id }) {
                             Icon(Icons.Default.MoreVert, "配置选项")
                         }
                     }
-                    if (nodeMenu == node.id) InlineMenu(listOf(
-                        (if (node.id in favorites) "取消收藏" else "收藏") to { model.toggleFavorite(node.id); nodeMenu = null },
-                        "自定义名称" to { rename = node; nodeMenu = null },
-                        "删除" to { deletion = node; nodeMenu = null },
-                    ), buttonEnabled)
                 }
             }
+        }
+    }
+
+        // ── 菜单浮层：小块锚定面板（跟随主题/液态玻璃，带开合动画），点空白处关闭 ──
+        val anyMenuOpen = topEntries != null || groupEntries != null ||
+            groupMenu == ConfigMenu.History || nodeEntries != null
+        if (anyMenuOpen) {
+            Box(Modifier.fillMaxSize().clickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+            ) {
+                top = null; groupMenu = null; nodeMenu = null
+            })
+        }
+        MenuOverlayPanel(visible = topEntries != null,
+            modifier = Modifier.align(Alignment.TopEnd)
+                .padding(top = padding.calculateTopPadding() + 6.dp, end = 16.dp)) {
+            topEntries?.let { MenuPanel(it, buttonEnabled) }
+        }
+        MenuOverlayPanel(visible = groupEntries != null,
+            modifier = Modifier.offset {
+                menuOffset(groupAnchor, MenuPanelWidth, 44.dp * (groupEntries?.size ?: 0) + 12.dp)
+            }) {
+            groupEntries?.let { MenuPanel(it, buttonEnabled) }
+        }
+        MenuOverlayPanel(visible = groupMenu == ConfigMenu.History,
+            modifier = Modifier.offset {
+                menuOffset(groupAnchor, MenuPanelWidth, 280.dp)
+            }) {
+            MenuPanelShell {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("订阅更新记录", style = MaterialTheme.typography.titleMedium)
+                    val records = history.filter { it.groupId == current?.id }
+                    if (records.isEmpty()) Supporting("暂无本地更新记录")
+                    for (record in records) {
+                        val date = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+                            .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(record.time))
+                        Supporting(if (record.failure == null)
+                            "$date · 新增 ${record.added} · 删除 ${record.removed} · 修改 ${record.modified}"
+                        else "$date · 失败 · ${record.failure}")
+                    }
+                    TextButton(onClick = { groupMenu = ConfigMenu.Group }) { Text("返回菜单") }
+                }
+            }
+        }
+        MenuOverlayPanel(visible = nodeEntries != null,
+            modifier = Modifier.offset {
+                menuOffset(nodeAnchor, MenuPanelWidth, 44.dp * (nodeEntries?.size ?: 0) + 12.dp)
+            }) {
+            nodeEntries?.let { MenuPanel(it, buttonEnabled) }
         }
     }
 
@@ -415,13 +505,71 @@ private fun SubscriptionDeletionDialog(
     }
 }
 
+private val MenuPanelWidth = 248.dp
+
+/** 菜单浮层的开合动画容器：从右上角缩放+淡入，像系统文件管理器的弹出菜单。 */
+@Composable
+private fun MenuOverlayPanel(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier) {
+        AnimatedVisibility(visible,
+            enter = fadeIn(tween(140)) + scaleIn(tween(190), initialScale = .86f,
+                transformOrigin = TransformOrigin(1f, 0f)) +
+                slideInVertically(tween(190)) { -it / 5 },
+            exit = fadeOut(tween(110)) + scaleOut(tween(150), targetScale = .92f,
+                transformOrigin = TransformOrigin(1f, 0f)),
+        ) { content() }
+    }
+}
+
+/** 菜单面板外壳：默认/MIUI 走中性磨砂面，玻璃风格走液态玻璃，宽度固定便于锚点计算。 */
+@Composable
+internal fun MenuPanelShell(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = ContinuousCorners(22.dp)
+    if (LocalUiStyle.current.isGlass) {
+        io.github.neoruaa.glasmio.glass.GlassSurface(
+            modifier.width(MenuPanelWidth).animateContentSize(),
+            shape = shape, contentAlignment = Alignment.TopStart,
+        ) { content() }
+        return
+    }
+    Surface(
+        modifier = modifier.width(MenuPanelWidth).animateContentSize().clip(shape)
+            .frostedSurface(LocalBackdrop.current, BlurTarget.Menu, colors.background, colors.surface, 1f),
+        shape = shape, color = Color.Transparent, contentColor = colors.onSurface,
+        shadowElevation = 8.dp,
+    ) { content() }
+}
+
+@Composable
+internal fun MenuPanel(entries: List<Pair<String, () -> Unit>>, enabled: Boolean = true) {
+    val colors = MaterialTheme.colorScheme
+    MenuPanelShell {
+        Column(Modifier.padding(6.dp)) {
+            entries.forEach { (title, action) ->
+                Surface(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+                    shape = ContinuousCorners(14.dp), color = Color.Transparent) {
+                    Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.CenterStart) {
+                        Text(title, color = colors.onSurface)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun InlineMenu(entries: List<Pair<String, () -> Unit>>, enabled: Boolean = true) {
     val colors = MaterialTheme.colorScheme
     val shape = ContinuousCorners(22.dp)
     Surface(Modifier.fillMaxWidth().clip(shape)
-        .frostedSurface(LocalBackdrop.current, BlurTarget.Menu, colors.background, colors.primaryContainer, 1f),
-        shape = shape, color = Color.Transparent, contentColor = colors.onPrimaryContainer) {
+        .frostedSurface(LocalBackdrop.current, BlurTarget.Menu, colors.background, colors.surfaceContainerHigh, 1f),
+        shape = shape, color = Color.Transparent, contentColor = colors.onSurface) {
         Column(Modifier.padding(8.dp)) {
             entries.forEach { (title, action) ->
                 Surface(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth(),
