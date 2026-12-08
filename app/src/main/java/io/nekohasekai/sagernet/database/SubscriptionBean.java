@@ -66,7 +66,7 @@ public class SubscriptionBean extends Serializable {
         output.writeString(subscriptionUserinfo);
 
         output.writeString(customHeaders);
-        output.writeBoolean(postUpdatePipeline);
+        output.writeBoolean(postUpdatePipeline != null && postUpdatePipeline);
     }
 
     public void serializeForShare(ByteBufferOutput output) {
@@ -99,6 +99,9 @@ public class SubscriptionBean extends Serializable {
         if (version >= 2) {
             customHeaders = input.readString();
             postUpdatePipeline = input.readBoolean();
+        } else {
+            customHeaders = "";
+            postUpdatePipeline = false;
         }
     }
 
