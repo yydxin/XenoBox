@@ -49,21 +49,6 @@ android {
         jniLibs {
             useLegacyPackaging = true
         }
-        resources {
-            // Glasmio 的 SF Symbols 全量字形库按符号名分片在 assets/glasmio/sfcompose/<n>.sfc
-            // （映射见同目录 index.sfc）。应用与 Glasmio 内部实际只用到 8 个符号：
-            // house / house.fill（主页）、square.3.layers.3d（配置）、square.stack（工具）、
-            // gearshape（设置）、chevron.left / ellipsis / magnifyingglass（Glasmio 内部）。
-            // 它们分布在分片 20、24、30、33、39、50、51，其余 66 个分片不打包，
-            // 安装包因此减少约 68 MB。缺失分片不会崩溃：sfcompose 加载失败时
-            // SfIcon 自动回退为 Material 图标。
-            // 注意：玻璃界面新增用到其它 SfSymbol 的控件时，必须把该符号所在分片
-            // 从下面的排除名单中移除（按 index.sfc 查符号名对应的分片号）。
-            excludes += listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-                21, 22, 23, 25, 26, 27, 28, 29, 31, 32, 34, 35, 36, 37, 38, 40, 41, 42, 43, 44, 45,
-                46, 47, 48, 49, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68,
-                69, 70, 71, 72).map { "assets/glasmio/sfcompose/$it.sfc" }
-        }
     }
     androidResources {
         generateLocaleConfig = true
@@ -138,4 +123,25 @@ dependencies {
     implementation("androidx.room:room-ktx:2.8.5")
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+}
+
+// ── SF Symbols 分片裁切 ─────────────────────────────────────────────
+// Glasmio 的 SF Symbols 全量字形库按符号名分片在 assets/glasmio/sfcompose/<n>.sfc
+// （映射见同目录 index.sfc）。应用与 Glasmio 内部实际只用到 8 个符号：
+// house / house.fill（主页）、square.3.layers.3d（配置）、square.stack（工具）、
+// gearshape（设置）、chevron.left / ellipsis / magnifyingglass（Glasmio 内部），
+// 分布在分片 20、24、30、33、39、50、51，其余 66 个分片在打包前从合并产物中删除，
+// 安装包因此减少约 68 MB。注意：packaging excludes 对库的 assets 不生效（0.2.19 实测），
+// 必须在 merge*Assets 之后删。缺失分片不会崩溃：sfcompose 加载失败时 SfIcon
+// 自动回退为 Material 图标。玻璃界面新增用到其它 SfSymbol 的控件时，把该符号
+// 所在分片号加进下面的保留名单（按 index.sfc 查符号名对应的分片号）。
+val xenoboxKeptSfShards = setOf(20, 24, 30, 33, 39, 50, 51)
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+    doLast {
+        val sfDir = File(outputs.files.singleFile, "glasmio/sfcompose")
+        sfDir.listFiles()?.forEach { file ->
+            val shard = file.name.removeSuffix(".sfc").toIntOrNull()
+            if (shard != null && shard !in xenoboxKeptSfShards) file.delete()
+        }
+    }
 }
