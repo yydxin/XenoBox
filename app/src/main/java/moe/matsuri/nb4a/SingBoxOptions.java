@@ -312,7 +312,8 @@ public class SingBoxOptions {
 
         public Boolean reverse_mapping;
 
-        public DNSFakeIPOptions fakeip;
+        // The legacy dns.fakeip block was removed in sing-box 1.14;
+        // fakeip is now a typed DNS server (see DNSServerOptions).
 
         // Generate note: nested type DNSClientOptions
         public String strategy;
@@ -327,21 +328,39 @@ public class SingBoxOptions {
 
     }
 
+    // Hand-maintained for the sing-box 1.14 typed DNS server format
+    // (the generator is broken). One flat class is used for every server
+    // type; only the fields relevant to the type are set.
     public static class DNSServerOptions extends SingBoxOption {
+
+        public String type;
 
         public String tag;
 
-        public String address;
+        // Remote server address (udp/tcp/tls/https/quic/h3)
+        public String server;
 
-        public String address_resolver;
+        public Integer server_port;
 
-        public String address_strategy;
-
-        public Long address_fallback_delay;
-
-        public String strategy;
+        public DomainResolveOptions domain_resolver;
 
         public String detour;
+
+        // HTTPS / HTTP3 path
+        public String path;
+
+        // FakeIP server ranges
+        public String inet4_range;
+
+        public String inet6_range;
+
+    }
+
+    public static class DomainResolveOptions extends SingBoxOption {
+
+        public String server;
+
+        public String strategy;
 
     }
 
@@ -354,16 +373,6 @@ public class SingBoxOptions {
         public Boolean disable_expire;
 
         public Boolean independent_cache;
-
-    }
-
-    public static class DNSFakeIPOptions extends SingBoxOption {
-
-        public Boolean enabled;
-
-        public String inet4_range;
-
-        public String inet6_range;
 
     }
 
@@ -4456,6 +4465,9 @@ public class SingBoxOptions {
 
         public String outbound;
 
+        // Resolve action strategy (flattened RouteActionResolve)
+        public String strategy;
+
     }
 
     public static class DNSRule_DefaultOptions extends DNSRule {
@@ -4533,6 +4545,15 @@ public class SingBoxOptions {
         public Boolean disable_cache;
 
         public Integer rewrite_ttl;
+
+        // Rule action fields (flattened DNSRuleAction): action is empty for
+        // plain route rules, "predefined" for static answers.
+        public String action;
+
+        public String strategy;
+
+        // Predefined action: response rcode name, e.g. "success".
+        public String rcode;
 
     }
 
@@ -4638,6 +4659,69 @@ public class SingBoxOptions {
         public String idle_session_check_interval;
 
         public String idle_session_timeout;
+
+    }
+
+    // Hand-written for the sing-box 1.14 native naive outbound
+    // (option.NaiveOutboundOptions), following the AnyTLS pattern above.
+    public static class Outbound_NaiveOptions extends Outbound {
+
+        // Generate note: nested type DialerOptions
+        public String detour;
+
+        public String bind_interface;
+
+        public String inet4_bind_address;
+
+        public String inet6_bind_address;
+
+        public String protect_path;
+
+        public Integer routing_mark;
+
+        public Boolean reuse_addr;
+
+        public String connect_timeout;
+
+        public Boolean tcp_fast_open;
+
+        public Boolean tcp_multi_path;
+
+        public Boolean udp_fragment;
+
+        public String domain_strategy;
+
+        public String network_strategy;
+
+        public List<String> network_type;
+
+        public List<String> fallback_network_type;
+
+        public String fallback_delay;
+
+        // Generate note: nested type ServerOptions
+        public String server;
+
+        public Integer server_port;
+
+        public String username;
+
+        public String password;
+
+        public Integer insecure_concurrency;
+
+        public Map<String, String> extra_headers;
+
+        // udp_over_tcp is not a field here: ConfigBuilder's generic sUoT
+        // handling injects it via _hack_config_map (bare boolean form,
+        // which sing-box accepts for UDPOverTCPOptions).
+
+        public Boolean quic;
+
+        public String quic_congestion_control;
+
+        // Generate note: nested type OutboundTLSOptionsContainer
+        public OutboundTLSOptions tls;
 
     }
 

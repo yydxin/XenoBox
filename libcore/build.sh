@@ -13,7 +13,7 @@ export GOBIND=gobind-matsuri
 
 gomobile-matsuri bind -target "${XENO_GO_TARGET:-android}" -androidapi 23 \
     -cache "$build_dir" -trimpath -ldflags='-s -w' \
-    -tags='with_conntrack,with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api' .
+    -tags='with_conntrack,with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_naive_outbound' .
 
 mkdir -p ../app/libs
 mv -f libcore.aar ../app/libs/libcore.aar
