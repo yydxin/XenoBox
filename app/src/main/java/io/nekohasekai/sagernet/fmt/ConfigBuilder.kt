@@ -146,7 +146,9 @@ fun buildConfig(
     val enableDnsRouting = DataStore.enableDnsRouting
     val useFakeDns = DataStore.enableFakeDns && !forTest
     val needSniff = DataStore.trafficSniffing > 0
-    val needSniffOverride = DataStore.trafficSniffing == 2
+    // trafficSniffing == 2 used to enable sniff_override_destination on the
+    // inbounds; sing-box 1.14 dropped that option entirely, so the level
+    // now behaves like 1 (sniff only).
     val externalIndexMap = ArrayList<IndexEntity>()
     val ipv6Mode = if (forTest) IPv6Mode.ENABLE else DataStore.ipv6Mode
 
