@@ -11,6 +11,8 @@ import io.nekohasekai.sagernet.fmt.ConfigBuildResult.IndexEntity
 import io.nekohasekai.sagernet.fmt.hysteria.HysteriaBean
 import io.nekohasekai.sagernet.fmt.hysteria.buildSingBoxOutboundHysteriaBean
 import io.nekohasekai.sagernet.fmt.internal.ChainBean
+import io.nekohasekai.sagernet.fmt.naive.NaiveBean
+import io.nekohasekai.sagernet.fmt.naive.buildSingBoxOutboundNaiveBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.ShadowsocksBean
 import io.nekohasekai.sagernet.fmt.shadowsocks.buildSingBoxOutboundShadowsocksBean
 import io.nekohasekai.sagernet.fmt.socks.SOCKSBean
@@ -144,7 +146,9 @@ fun buildConfig(
     val enableDnsRouting = DataStore.enableDnsRouting
     val useFakeDns = DataStore.enableFakeDns && !forTest
     val needSniff = DataStore.trafficSniffing > 0
-    val needSniffOverride = DataStore.trafficSniffing == 2
+    // trafficSniffing == 2 used to enable sniff_override_destination on the
+    // inbounds; sing-box 1.14 dropped that option entirely, so the level
+    // now behaves like 1 (sniff only).
     val externalIndexMap = ArrayList<IndexEntity>()
     val ipv6Mode = if (forTest) IPv6Mode.ENABLE else DataStore.ipv6Mode
 
@@ -180,7 +184,8 @@ fun buildConfig(
         dns = DNSOptions().apply {
             servers = mutableListOf()
             rules = mutableListOf()
-            independent_cache = true
+            // independent_cache was dropped: sing-box 1.14 always keys the
+            // DNS cache per transport.
         }
 
         fun autoDnsDomainStrategy(s: String): String? {
@@ -193,6 +198,82 @@ fun buildConfig(
                 IPv6Mode.PREFER -> "prefer_ipv6"
                 IPv6Mode.ONLY -> "ipv6_only"
                 else -> null
+            }
+        }
+
+        // sing-box 1.14 removed the per-server DNS strategy; it now lives on
+        // DNS rule actions (and as the global fallback on dns.strategy).
+        // These hold the values the legacy code put on the servers.
+        val directDnsStrategy = autoDnsDomainStrategy(
+            SingBoxOptionsUtil.domainStrategy("dns-direct")
+        )
+        val remoteDnsStrategy = autoDnsDomainStrategy(
+            SingBoxOptionsUtil.domainStrategy("dns-remote")
+        )
+
+        // Converts a legacy DNS server address (bare host, host:port,
+        // "local", or a scheme:// URL as stored in the user settings) into
+        // the typed server fields required by sing-box 1.14.
+        fun DNSServerOptions.applyTypedAddress(rawAddress: String, resolverTag: String?) {
+            val address = rawAddress.trim()
+            when {
+                address == "local" -> type = "local"
+                address == "fakeip" -> type = "fakeip"
+                address.startsWith("dhcp://") -> {
+                    type = "dhcp"
+                    val iface = address.removePrefix("dhcp://").trim()
+                    if (iface.isNotEmpty() && iface != "auto") {
+                        _hack_config_map["interface"] = iface
+                    }
+                }
+
+                else -> {
+                    var scheme = "udp"
+                    var rest = address
+                    if (address.contains("://")) {
+                        scheme = address.substringBefore("://")
+                        rest = address.substringAfter("://")
+                    }
+                    type = when (scheme) {
+                        "tcp" -> "tcp"
+                        "tls" -> "tls"
+                        "https" -> "https"
+                        "quic" -> "quic"
+                        "h3" -> "h3"
+                        else -> "udp"
+                    }
+                    if (type == "https" || type == "h3") {
+                        val url = "https://$rest".toHttpUrlOrNull()
+                        if (url != null) {
+                            server = url.host
+                            if (url.port != 443) server_port = url.port
+                            val p = url.encodedPath
+                            if (!p.isNullOrBlank() && p != "/") path = p
+                        } else {
+                            server = rest.substringBefore("/")
+                        }
+                    } else {
+                        val hostPort = rest.substringBefore("/")
+                        if (hostPort.startsWith("[")) {
+                            server = hostPort.substringAfter("[").substringBefore("]")
+                            hostPort.substringAfter("]:", "").toIntOrNull()?.let {
+                                server_port = it
+                            }
+                        } else if (hostPort.count { it == ':' } == 1) {
+                            server = hostPort.substringBefore(":")
+                            hostPort.substringAfter(":").toIntOrNull()?.let {
+                                server_port = it
+                            }
+                        } else {
+                            server = hostPort
+                        }
+                    }
+                }
+            }
+            if (resolverTag != null) {
+                domain_resolver = DomainResolveOptions().apply {
+                    server = resolverTag
+                }
             }
         }
 
@@ -209,9 +290,9 @@ fun buildConfig(
                 }
                 endpoint_independent_nat = true
                 mtu = DataStore.mtu
-                domain_strategy = genDomainStrategy(DataStore.resolveDestination)
-                sniff = needSniff
-                sniff_override_destination = needSniffOverride
+                // sing-box 1.14 removed the inbound sniff/domain_strategy
+                // fields; they are emitted as route rule actions below
+                // (see the built-in rules section).
                 when (ipv6Mode) {
                     IPv6Mode.DISABLE -> {
                         inet4_address = listOf(VpnService.PRIVATE_VLAN4_CLIENT + "/28")
@@ -232,9 +313,7 @@ fun buildConfig(
                 tag = TAG_MIXED
                 listen = bind
                 listen_port = DataStore.mixedPort
-                domain_strategy = genDomainStrategy(DataStore.resolveDestination)
-                sniff = needSniff
-                sniff_override_destination = needSniffOverride
+                // sniff/domain_strategy: see the tun inbound note above.
             })
         }
 
@@ -368,6 +447,9 @@ fun buildConfig(
 
                         is AnyTLSBean ->
                             buildSingBoxOutboundAnyTLSBean(bean)
+
+                        is NaiveBean ->
+                            buildSingBoxOutboundNaiveBean(bean)
 
                         else -> throw IllegalStateException("can't reach")
                     }
@@ -559,7 +641,10 @@ fun buildConfig(
 
                 when (rule.outbound) {
                     -1L -> {
-                        userDNSRuleList += makeDnsRuleObj().apply { server = "dns-direct" }
+                        userDNSRuleList += makeDnsRuleObj().apply {
+                            server = "dns-direct"
+                            strategy = directDnsStrategy
+                        }
                     }
 
                     0L -> {
@@ -569,12 +654,17 @@ fun buildConfig(
                         }
                         userDNSRuleList += makeDnsRuleObj().apply {
                             server = "dns-remote"
+                            strategy = remoteDnsStrategy
                         }
                     }
 
                     -2L -> {
+                        // sing-box 1.14 removed the legacy rcode://success
+                        // DNS server; a predefined rule answering NOERROR
+                        // (rcode 0, the old "success") is the equivalent.
                         userDNSRuleList += makeDnsRuleObj().apply {
-                            server = "dns-block"
+                            action = "predefined"
+                            rcode = "NOERROR"
                             disable_cache = true
                         }
                     }
@@ -649,37 +739,37 @@ fun buildConfig(
         }
 
         dns.servers.add(DNSServerOptions().apply {
-            address = "rcode://success"
-            tag = "dns-block"
-        })
-
-        dns.servers.add(DNSServerOptions().apply {
-            address = "local"
+            type = "local"
             tag = "dns-local"
             detour = TAG_DIRECT
         })
 
         directDNS.firstOrNull().let {
             dns.servers.add(DNSServerOptions().apply {
-                address = it ?: throw Exception("No direct DNS, check your settings!")
+                applyTypedAddress(
+                    it ?: throw Exception("No direct DNS, check your settings!"),
+                    "dns-local"
+                )
                 tag = "dns-direct"
                 detour = TAG_DIRECT
-                address_resolver = "dns-local"
-                strategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy(tag))
             })
         }
 
         remoteDns.firstOrNull().let {
             // Always use direct DNS for urlTest
             if (!forTest) dns.servers.add(DNSServerOptions().apply {
-                address = it ?: throw Exception("No remote DNS, check your settings!")
+                applyTypedAddress(
+                    it ?: throw Exception("No remote DNS, check your settings!"),
+                    "dns-direct"
+                )
                 tag = "dns-remote"
-                address_resolver = "dns-direct"
-                strategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy(tag))
             })
         }
 
         dns.final_ = if (forTest) "dns-direct" else "dns-remote"
+        // Global fallback for queries that reach the final server without a
+        // matching rule; per-rule strategies are set on the rules themselves.
+        dns.strategy = if (forTest) directDnsStrategy else remoteDnsStrategy
 
         // dns object user rules
         if (enableDnsRouting) {
@@ -691,6 +781,26 @@ fun buildConfig(
         if (forTest) {
             dns.rules = listOf()
         } else {
+            // sing-box 1.14: the legacy inbound sniff / domain_strategy
+            // fields became route rule actions (official migration path).
+            // sniff_override_destination has no JSON equivalent in 1.14
+            // (deprecated upstream), the sniff action alone replaces it.
+            // Inserted before the hijack-dns rules below, so the final
+            // order is: hijack-dns, resolve, sniff, then user rules.
+            if (needSniff) {
+                route.rules.add(0, Rule_DefaultOptions().apply {
+                    inbound = listOf("tun-in", TAG_MIXED)
+                    action = "sniff"
+                })
+            }
+            genDomainStrategy(DataStore.resolveDestination)
+                .takeIf { it.isNotEmpty() }?.let { resolveStrategy ->
+                    route.rules.add(0, Rule_DefaultOptions().apply {
+                        inbound = listOf("tun-in", TAG_MIXED)
+                        action = "resolve"
+                        strategy = resolveStrategy
+                    })
+                }
             // built-in DNS rules
             route.rules.add(0, Rule_DefaultOptions().apply {
                 protocol = listOf("dns")
@@ -712,34 +822,35 @@ fun buildConfig(
                 source_ip_cidr = listOf("224.0.0.0/3", "ff00::/8")
                 action = "reject"
             })
-            // FakeDNS obj
+            // FakeDNS: sing-box 1.14 turned fakeip into a typed DNS server
+            // carrying its own ranges; the legacy dns.fakeip block is gone.
+            // The old per-server strategy moves onto the rule.
             if (useFakeDns) {
-                dns.fakeip = DNSFakeIPOptions().apply {
-                    enabled = true
+                dns.servers.add(DNSServerOptions().apply {
+                    type = "fakeip"
+                    tag = "dns-fake"
                     inet4_range = "198.18.0.0/15"
                     inet6_range = "fc00::/18"
-                }
-                dns.servers.add(DNSServerOptions().apply {
-                    address = "fakeip"
-                    tag = "dns-fake"
-                    strategy = "ipv4_only"
                 })
                 dns.rules.add(DNSRule_DefaultOptions().apply {
                     inbound = listOf("tun-in")
                     server = "dns-fake"
                     disable_cache = true
+                    strategy = "ipv4_only"
                 })
             }
             // avoid loopback
             dns.rules.add(0, DNSRule_DefaultOptions().apply {
                 outbound = mutableListOf("any")
                 server = "dns-direct"
+                strategy = directDnsStrategy
             })
             // force bypass (always top DNS rule)
             if (domainListDNSDirectForce.isNotEmpty()) {
                 dns.rules.add(0, DNSRule_DefaultOptions().apply {
                     makeSingBoxRule(domainListDNSDirectForce.toHashSet().toList())
                     server = "dns-direct"
+                    strategy = directDnsStrategy
                 })
             }
         }

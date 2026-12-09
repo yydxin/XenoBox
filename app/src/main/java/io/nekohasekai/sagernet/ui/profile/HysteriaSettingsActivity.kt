@@ -35,6 +35,23 @@ class HysteriaSettingsActivity : ProfileSettingsActivity<HysteriaBean>() {
         DataStore.serverConnectionReceiveWindow = connectionReceiveWindow
         DataStore.serverDisableMtuDiscovery = disableMtuDiscovery
         DataStore.serverHopInterval = hopInterval
+        DataStore.serverHopIntervalMax = hopIntervalMax
+        DataStore.serverObfsType = obfsType
+        DataStore.serverObfsMinPacketSize = obfsMinPacketSize
+        DataStore.serverObfsMaxPacketSize = obfsMaxPacketSize
+        DataStore.serverBbrProfile = bbrProfile
+        DataStore.serverDisableChromeParrot = disableChromeParrot
+        DataStore.serverTlsFragment = tlsFragment
+        DataStore.serverTlsRecordFragment = tlsRecordFragment
+        DataStore.serverCertPublicKeySha256 = certPublicKeySha256
+        DataStore.serverEnableECH = enableECH
+        DataStore.serverECHConfig = echConfig
+        DataStore.serverECHQueryServerName = echQueryServerName
+        DataStore.serverRealmUrl = realmServerUrl
+        DataStore.serverRealmToken = realmToken
+        DataStore.serverRealmId = realmId
+        DataStore.serverRealmStunServers = realmStunServers
+        DataStore.serverRealmIpVersion = realmIpVersion
     }
 
     override fun HysteriaBean.serialize() {
@@ -56,6 +73,23 @@ class HysteriaSettingsActivity : ProfileSettingsActivity<HysteriaBean>() {
         connectionReceiveWindow = DataStore.serverConnectionReceiveWindow
         disableMtuDiscovery = DataStore.serverDisableMtuDiscovery
         hopInterval = DataStore.serverHopInterval
+        hopIntervalMax = DataStore.serverHopIntervalMax
+        obfsType = DataStore.serverObfsType
+        obfsMinPacketSize = DataStore.serverObfsMinPacketSize
+        obfsMaxPacketSize = DataStore.serverObfsMaxPacketSize
+        bbrProfile = DataStore.serverBbrProfile
+        disableChromeParrot = DataStore.serverDisableChromeParrot
+        tlsFragment = DataStore.serverTlsFragment
+        tlsRecordFragment = DataStore.serverTlsRecordFragment
+        certPublicKeySha256 = DataStore.serverCertPublicKeySha256
+        enableECH = DataStore.serverEnableECH
+        echConfig = DataStore.serverECHConfig
+        echQueryServerName = DataStore.serverECHQueryServerName
+        realmServerUrl = DataStore.serverRealmUrl
+        realmToken = DataStore.serverRealmToken
+        realmId = DataStore.serverRealmId
+        realmStunServers = DataStore.serverRealmStunServers
+        realmIpVersion = DataStore.serverRealmIpVersion
     }
 
     override fun PreferenceFragmentCompat.createPreferences(
@@ -75,7 +109,21 @@ class HysteriaSettingsActivity : ProfileSettingsActivity<HysteriaBean>() {
         val protocol = findPreference<SimpleMenuPreference>(Key.SERVER_PROTOCOL)!!
         val alpn = findPreference<EditTextPreference>(Key.SERVER_ALPN)!!
 
+        // HY2-only preferences (obfs type/gecko sizes, hop max, BBR,
+        // chrome parrot, realm); TLS extras below apply to both versions.
+        val hy2OnlyKeys = listOf(
+            Key.SERVER_OBFS_TYPE, Key.SERVER_OBFS_MIN_PACKET_SIZE,
+            Key.SERVER_OBFS_MAX_PACKET_SIZE, Key.SERVER_HOP_INTERVAL_MAX,
+            Key.SERVER_BBR_PROFILE, Key.SERVER_DISABLE_CHROME_PARROT,
+        )
+
         fun updateVersion(v: Int) {
+            val isV2 = v == 2
+            hy2OnlyKeys.forEach { key ->
+                findPreference<androidx.preference.Preference>(key)!!.isVisible = isV2
+            }
+            findPreference<androidx.preference.PreferenceCategory>("serverRealmCategory")!!.isVisible =
+                isV2
             if (v == 2) {
                 authPayload.isVisible = true
                 //
@@ -135,6 +183,21 @@ class HysteriaSettingsActivity : ProfileSettingsActivity<HysteriaBean>() {
 
         findPreference<EditTextPreference>(Key.SERVER_HOP_INTERVAL)!!.apply {
             setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+        }
+        findPreference<EditTextPreference>(Key.SERVER_HOP_INTERVAL_MAX)!!.apply {
+            setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+        }
+        findPreference<EditTextPreference>(Key.SERVER_OBFS_MIN_PACKET_SIZE)!!.apply {
+            setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+        }
+        findPreference<EditTextPreference>(Key.SERVER_OBFS_MAX_PACKET_SIZE)!!.apply {
+            setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+        }
+        findPreference<EditTextPreference>(Key.SERVER_REALM_IP_VERSION)!!.apply {
+            setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+        }
+        findPreference<EditTextPreference>(Key.SERVER_REALM_TOKEN)!!.apply {
+            summaryProvider = PasswordSummaryProvider
         }
     }
 

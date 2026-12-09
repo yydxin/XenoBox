@@ -589,6 +589,43 @@ fun buildSingBoxOutboundStreamSettings(bean: StandardV2RayBean): V2RayTransportO
     return null
 }
 
+/**
+ * Shared TLS extras for every bean family that carries the unified field
+ * set (tlsFragment / tlsRecordFragment / certPublicKeySha256 / enableECH /
+ * echConfig / echQueryServerName): TLS fragmentation switches, certificate
+ * public key pinning (sing-box `certificate_public_key_sha256`, a list of
+ * base64 SHA-256 digests stored in the bean as line/comma separated text),
+ * and the ECH block including `query_server_name`.
+ */
+fun OutboundTLSOptions.applyTlsFragmentAndPin(
+    tlsFragment: Boolean?,
+    tlsRecordFragment: Boolean?,
+    certPublicKeySha256: String?,
+) {
+    if (tlsFragment == true) fragment = true
+    if (tlsRecordFragment == true) record_fragment = true
+    if (!certPublicKeySha256.isNullOrBlank()) {
+        certificate_public_key_sha256 = certPublicKeySha256.listByLineOrComma()
+    }
+}
+
+fun buildECHOptions(
+    enableECH: Boolean?,
+    echConfig: String?,
+    echQueryServerName: String?,
+): OutboundECHOptions? {
+    if (enableECH != true) return null
+    return OutboundECHOptions().apply {
+        enabled = true
+        if (!echConfig.isNullOrBlank()) {
+            config = echConfig.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        }
+        if (!echQueryServerName.isNullOrBlank()) {
+            query_server_name = echQueryServerName
+        }
+    }
+}
+
 fun buildSingBoxOutboundTLS(bean: StandardV2RayBean): OutboundTLSOptions? {
     if (bean.security != "tls") return null
     return OutboundTLSOptions().apply {
@@ -612,14 +649,8 @@ fun buildSingBoxOutboundTLS(bean: StandardV2RayBean): OutboundTLSOptions? {
                 fingerprint = fp
             }
         }
-        if (bean.enableECH) {
-            ech = OutboundECHOptions().apply {
-                enabled = true
-                if (bean.echConfig.isNotBlank()) {
-                    config = bean.echConfig.lines()
-                }
-            }
-        }
+        applyTlsFragmentAndPin(bean.tlsFragment, bean.tlsRecordFragment, bean.certPublicKeySha256)
+        ech = buildECHOptions(bean.enableECH, bean.echConfig, bean.echQueryServerName)
     }
 }
 

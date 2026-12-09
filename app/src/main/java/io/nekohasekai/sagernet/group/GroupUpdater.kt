@@ -52,11 +52,6 @@ abstract class GroupUpdater {
         val ipv6First = ipv6Mode >= IPv6Mode.PREFER
 
         for (profile in profiles) {
-            when (profile) {
-                // SNI rewrite unsupported
-                is NaiveBean -> continue
-            }
-
             if (profile.serverAddress.isIpAddress()) continue
 
             launch(lookupDispatcher) {
@@ -112,6 +107,10 @@ abstract class GroupUpdater {
                     if (sni.isBlank()) sni = bean.serverAddress
                 }
                 is HysteriaBean -> {
+                    if (sni.isBlank()) sni = bean.serverAddress
+                }
+
+                is NaiveBean -> {
                     if (sni.isBlank()) sni = bean.serverAddress
                 }
             }

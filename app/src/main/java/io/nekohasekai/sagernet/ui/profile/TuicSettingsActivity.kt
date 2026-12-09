@@ -28,6 +28,12 @@ class TuicSettingsActivity : ProfileSettingsActivity<TuicBean>() {
         DataStore.serverSNI = sni
         DataStore.serverReduceRTT = reduceRTT
         DataStore.serverAllowInsecure = allowInsecure
+        DataStore.serverTlsFragment = tlsFragment
+        DataStore.serverTlsRecordFragment = tlsRecordFragment
+        DataStore.serverCertPublicKeySha256 = certPublicKeySha256
+        DataStore.serverEnableECH = enableECH
+        DataStore.serverECHConfig = echConfig
+        DataStore.serverECHQueryServerName = echQueryServerName
     }
 
     override fun TuicBean.serialize() {
@@ -44,6 +50,12 @@ class TuicSettingsActivity : ProfileSettingsActivity<TuicBean>() {
         sni = DataStore.serverSNI
         reduceRTT = DataStore.serverReduceRTT
         allowInsecure = DataStore.serverAllowInsecure
+        tlsFragment = DataStore.serverTlsFragment
+        tlsRecordFragment = DataStore.serverTlsRecordFragment
+        certPublicKeySha256 = DataStore.serverCertPublicKeySha256
+        enableECH = DataStore.serverEnableECH
+        echConfig = DataStore.serverECHConfig
+        echQueryServerName = DataStore.serverECHQueryServerName
     }
 
     override fun PreferenceFragmentCompat.createPreferences(

@@ -212,6 +212,23 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var serverConnectionReceiveWindow by profileCacheStore.stringToIntIfExists(Key.SERVER_CONNECTION_RECEIVE_WINDOW)
     var serverDisableMtuDiscovery by profileCacheStore.boolean(Key.SERVER_DISABLE_MTU_DISCOVERY)
     var serverHopInterval by profileCacheStore.stringToInt(Key.SERVER_HOP_INTERVAL) { 10 }
+    var serverHopIntervalMax by profileCacheStore.stringToInt(Key.SERVER_HOP_INTERVAL_MAX)
+    var serverObfsType by profileCacheStore.string(Key.SERVER_OBFS_TYPE)
+    var serverObfsMinPacketSize by profileCacheStore.stringToInt(Key.SERVER_OBFS_MIN_PACKET_SIZE)
+    var serverObfsMaxPacketSize by profileCacheStore.stringToInt(Key.SERVER_OBFS_MAX_PACKET_SIZE)
+    var serverBbrProfile by profileCacheStore.string(Key.SERVER_BBR_PROFILE)
+    var serverDisableChromeParrot by profileCacheStore.boolean(Key.SERVER_DISABLE_CHROME_PARROT)
+    var serverTlsFragment by profileCacheStore.boolean(Key.SERVER_TLS_FRAGMENT)
+    var serverTlsRecordFragment by profileCacheStore.boolean(Key.SERVER_TLS_RECORD_FRAGMENT)
+    var serverCertPublicKeySha256 by profileCacheStore.string(Key.SERVER_CERT_PUBLIC_KEY_SHA256)
+    var serverEnableECH by profileCacheStore.boolean(Key.SERVER_ENABLE_ECH)
+    var serverECHConfig by profileCacheStore.string(Key.SERVER_ECH_CONFIG)
+    var serverECHQueryServerName by profileCacheStore.string(Key.SERVER_ECH_QUERY_SERVER_NAME)
+    var serverRealmUrl by profileCacheStore.string(Key.SERVER_REALM_URL)
+    var serverRealmToken by profileCacheStore.string(Key.SERVER_REALM_TOKEN)
+    var serverRealmId by profileCacheStore.string(Key.SERVER_REALM_ID)
+    var serverRealmStunServers by profileCacheStore.string(Key.SERVER_REALM_STUN_SERVERS)
+    var serverRealmIpVersion by profileCacheStore.stringToInt(Key.SERVER_REALM_IP_VERSION)
 
     var protocolVersion by profileCacheStore.stringToInt(Key.PROTOCOL_VERSION) { 2 } // default is SOCKS5
 

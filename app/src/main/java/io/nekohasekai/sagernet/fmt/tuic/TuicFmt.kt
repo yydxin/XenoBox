@@ -1,6 +1,8 @@
 package io.nekohasekai.sagernet.fmt.tuic
 
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.fmt.v2ray.applyTlsFragmentAndPin
+import io.nekohasekai.sagernet.fmt.v2ray.buildECHOptions
 import io.nekohasekai.sagernet.ktx.linkBuilder
 import io.nekohasekai.sagernet.ktx.toLink
 import io.nekohasekai.sagernet.ktx.urlSafe
@@ -94,6 +96,10 @@ fun buildSingBoxOutboundTuicBean(bean: TuicBean): SingBoxOptions.Outbound_TUICOp
             disable_sni = bean.disableSNI
             insecure = bean.allowInsecure || DataStore.globalAllowInsecure
             enabled = true
+            applyTlsFragmentAndPin(
+                bean.tlsFragment, bean.tlsRecordFragment, bean.certPublicKeySha256
+            )
+            ech = buildECHOptions(bean.enableECH, bean.echConfig, bean.echQueryServerName)
         }
     }
 }

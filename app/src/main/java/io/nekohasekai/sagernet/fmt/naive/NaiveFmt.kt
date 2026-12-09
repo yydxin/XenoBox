@@ -2,7 +2,10 @@ package io.nekohasekai.sagernet.fmt.naive
 
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.fmt.LOCALHOST
+import io.nekohasekai.sagernet.fmt.v2ray.applyTlsFragmentAndPin
+import io.nekohasekai.sagernet.fmt.v2ray.buildECHOptions
 import io.nekohasekai.sagernet.ktx.*
+import moe.matsuri.nb4a.SingBoxOptions
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 
@@ -87,4 +90,43 @@ fun NaiveBean.buildNaiveConfig(port: Int): String {
             put("insecure-concurrency", insecureConcurrency)
         }
     }.toStringPretty()
+}
+
+// Native sing-box naive outbound (sing-box 1.13+, registered in libcore
+// with the with_naive_outbound build tag). Field mapping from the legacy
+// cronet plugin config: proto=quic -> quic, sni/certificates -> tls,
+// extraHeaders lines -> extra_headers map. sUoT is handled by
+// ConfigBuilder's generic udp_over_tcp injection.
+fun buildSingBoxOutboundNaiveBean(bean: NaiveBean): SingBoxOptions.Outbound_NaiveOptions {
+    return SingBoxOptions.Outbound_NaiveOptions().apply {
+        type = "naive"
+        server = bean.serverAddress
+        server_port = bean.serverPort
+        username = bean.username.blankAsNull()
+        password = bean.password
+        if (bean.insecureConcurrency > 0) {
+            insecure_concurrency = bean.insecureConcurrency
+        }
+        bean.extraHeaders.blankAsNull()?.let { headers ->
+            extra_headers = headers.lines().mapNotNull { line ->
+                val idx = line.indexOf(':')
+                if (idx <= 0) null
+                else line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+            }.toMap().takeIf { it.isNotEmpty() }
+        }
+        if (bean.proto == "quic") {
+            quic = true
+        }
+        tls = SingBoxOptions.OutboundTLSOptions().apply {
+            enabled = true
+            server_name = bean.sni.blankAsNull()
+            bean.certificates.blankAsNull()?.let {
+                certificate = it
+            }
+            applyTlsFragmentAndPin(
+                bean.tlsFragment, bean.tlsRecordFragment, bean.certPublicKeySha256
+            )
+            ech = buildECHOptions(bean.enableECH, bean.echConfig, bean.echQueryServerName)
+        }
+    }
 }
