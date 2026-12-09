@@ -33,6 +33,15 @@ public class TuicBean extends AbstractBean {
     public Integer protocolVersion;
     public String uuid;
 
+    // TLS extras (version 3): ECH, fragmentation, public key pinning
+
+    public Boolean enableECH;
+    public String echConfig;
+    public String echQueryServerName;
+    public Boolean tlsFragment;
+    public Boolean tlsRecordFragment;
+    public String certPublicKeySha256;
+
     @Override
     public void initializeDefaultValues() {
         super.initializeDefaultValues();
@@ -50,11 +59,17 @@ public class TuicBean extends AbstractBean {
         if (customJSON == null) customJSON = "";
         if (protocolVersion == null) protocolVersion = 5;
         if (uuid == null) uuid = "";
+        if (enableECH == null) enableECH = false;
+        if (echConfig == null) echConfig = "";
+        if (echQueryServerName == null) echQueryServerName = "";
+        if (tlsFragment == null) tlsFragment = false;
+        if (tlsRecordFragment == null) tlsRecordFragment = false;
+        if (certPublicKeySha256 == null) certPublicKeySha256 = "";
     }
 
     @Override
     public void serialize(ByteBufferOutput output) {
-        output.writeInt(2);
+        output.writeInt(3);
         super.serialize(output);
         output.writeString(token);
         output.writeString(caText);
@@ -70,6 +85,14 @@ public class TuicBean extends AbstractBean {
         output.writeString(customJSON);
         output.writeInt(protocolVersion);
         output.writeString(uuid);
+
+        // version 3 appends (old payloads end at uuid)
+        output.writeBoolean(enableECH);
+        output.writeString(echConfig);
+        output.writeString(echQueryServerName);
+        output.writeBoolean(tlsFragment);
+        output.writeBoolean(tlsRecordFragment);
+        output.writeString(certPublicKeySha256);
     }
 
     @Override
@@ -95,6 +118,14 @@ public class TuicBean extends AbstractBean {
             uuid = input.readString();
         } else {
             protocolVersion = 4;
+        }
+        if (version >= 3) {
+            enableECH = input.readBoolean();
+            echConfig = input.readString();
+            echQueryServerName = input.readString();
+            tlsFragment = input.readBoolean();
+            tlsRecordFragment = input.readBoolean();
+            certPublicKeySha256 = input.readString();
         }
     }
 

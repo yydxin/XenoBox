@@ -208,6 +208,9 @@ object FormSchemas {
                     FormField("alpn", "ALPN", FormFieldType.Text),
                     FormField("certificates", "证书", FormFieldType.Multiline),
                     FormField("allowInsecure", "放宽 TLS 校验", FormFieldType.Switch, defaultValue = "false"),
+                    FormField("tlsFragment", "TLS 分片", FormFieldType.Switch, defaultValue = "false"),
+                    FormField("tlsRecordFragment", "TLS 记录分片", FormFieldType.Switch, defaultValue = "false"),
+                    FormField("certPublicKeySha256", "证书公钥 SHA256 锁定", FormFieldType.Text),
                 ), visibleWhen = tlsOn),
                 FormSection("TLS 伪装", listOf(
                     FormField(
@@ -237,6 +240,7 @@ object FormSchemas {
                 FormSection("ECH", listOf(
                     FormField("enableECH", "启用 ECH", FormFieldType.Switch, defaultValue = "false"),
                     FormField("echConfig", "ECH 配置", FormFieldType.Text),
+                    FormField("echQueryServerName", "ECH 查询域名", FormFieldType.Text),
                 ), visibleWhen = tlsOn),
                 overrideSection(),
             ),

@@ -66,4 +66,34 @@
             app:key="sUoT"
             app:title="UDP over TCP" />
     </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/security_settings">
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="serverTlsFragment"
+            app:title="@string/tls_fragment" />
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="serverTlsRecordFragment"
+            app:title="@string/tls_record_fragment" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_vpn_key_24"
+            app:key="serverCertPublicKeySha256"
+            app:title="@string/cert_public_key_sha256"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="serverEnableECH"
+            app:title="@string/enable_ech" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_nfc_24"
+            app:key="serverECHConfig"
+            app:title="@string/ech_config"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_nfc_24"
+            app:key="serverECHQueryServerName"
+            app:title="@string/ech_query_server_name"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
 </PreferenceScreen>

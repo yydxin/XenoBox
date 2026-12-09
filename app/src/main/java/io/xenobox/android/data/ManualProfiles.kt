@@ -90,6 +90,20 @@ enum class ManualProtocol(val title: String, private val factory: () -> Abstract
             "method" to "加密方法", "sni" to "SNI", "allowInsecure" to "放宽 TLS 校验",
             "config" to "配置 JSON", "customConfigJson" to "自定义配置覆写",
             "customOutboundJson" to "自定义出站覆写", "protocolVersion" to "协议版本",
+            // TLS extras unified in 0.2.28 (fragment / pinning / ECH)
+            "tlsFragment" to "TLS 分片", "tlsRecordFragment" to "TLS 记录分片",
+            "certPublicKeySha256" to "证书公钥 SHA256 锁定",
+            "enableECH" to "启用 ECH", "echConfig" to "ECH 配置",
+            "echQueryServerName" to "ECH 查询域名",
+            // Hysteria2 additions in 0.2.28 (gecko / hop max / BBR / realm)
+            "obfsType" to "混淆类型（salamander / gecko）",
+            "obfsMinPacketSize" to "Gecko 最小包大小", "obfsMaxPacketSize" to "Gecko 最大包大小",
+            "hopIntervalMax" to "端口跳跃最大间隔（秒）",
+            "bbrProfile" to "BBR 配置（standard / conservative / aggressive）",
+            "disableChromeParrot" to "禁用 Chrome QUIC 指纹模仿",
+            "realmServerUrl" to "Realm 服务器 URL", "realmToken" to "Realm 令牌",
+            "realmId" to "Realm ID", "realmStunServers" to "Realm STUN 服务器",
+            "realmIpVersion" to "Realm IP 版本（0/4/6）",
         )
     }
 }

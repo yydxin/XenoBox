@@ -600,6 +600,27 @@ public class SingBoxOptions {
 
         public String password;
 
+        // gecko only: flattened into the obfs object by the kernel's
+        // custom Hysteria2Obfs marshal (sibling fields of type/password).
+        public Integer min_packet_size;
+
+        public Integer max_packet_size;
+
+    }
+
+    public static class Hysteria2Realm extends SingBoxOption {
+
+        public String server_url;
+
+        public String token;
+
+        public String realm_id;
+
+        // Generate note: Listable
+        public List<String> stun_servers;
+
+        public Integer ip_version;
+
     }
 
     public static class Hysteria2User extends SingBoxOption {
@@ -1897,6 +1918,13 @@ public class SingBoxOptions {
 
         public String certificate_path;
 
+        // Generate note: Listable of base64-encoded SHA-256 digests
+        public List<String> certificate_public_key_sha256;
+
+        public Boolean fragment;
+
+        public Boolean record_fragment;
+
         public OutboundECHOptions ech;
 
         public OutboundUTLSOptions utls;
@@ -1981,6 +2009,8 @@ public class SingBoxOptions {
         public List<String> config;
 
         public String config_path;
+
+        public String query_server_name;
 
     }
 
@@ -4366,6 +4396,14 @@ public class SingBoxOptions {
         public List<String> server_ports;
 
         public String hop_interval;
+
+        public String hop_interval_max;
+
+        public String bbr_profile;
+
+        public Boolean disable_chrome_parrot;
+
+        public Hysteria2Realm realm;
 
     }
 

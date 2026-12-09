@@ -2,6 +2,8 @@ package io.nekohasekai.sagernet.fmt.naive
 
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.fmt.LOCALHOST
+import io.nekohasekai.sagernet.fmt.v2ray.applyTlsFragmentAndPin
+import io.nekohasekai.sagernet.fmt.v2ray.buildECHOptions
 import io.nekohasekai.sagernet.ktx.*
 import moe.matsuri.nb4a.SingBoxOptions
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -121,6 +123,10 @@ fun buildSingBoxOutboundNaiveBean(bean: NaiveBean): SingBoxOptions.Outbound_Naiv
             bean.certificates.blankAsNull()?.let {
                 certificate = it
             }
+            applyTlsFragmentAndPin(
+                bean.tlsFragment, bean.tlsRecordFragment, bean.certPublicKeySha256
+            )
+            ech = buildECHOptions(bean.enableECH, bean.echConfig, bean.echQueryServerName)
         }
     }
 }

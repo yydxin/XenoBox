@@ -1,5 +1,7 @@
 package moe.matsuri.nb4a.proxy.anytls
 
+import io.nekohasekai.sagernet.fmt.v2ray.applyTlsFragmentAndPin
+import io.nekohasekai.sagernet.fmt.v2ray.buildECHOptions
 import io.nekohasekai.sagernet.ktx.blankAsNull
 import io.nekohasekai.sagernet.ktx.linkBuilder
 import io.nekohasekai.sagernet.ktx.toLink
@@ -29,13 +31,10 @@ fun buildSingBoxOutboundAnyTLSBean(bean: AnyTLSBean): SingBoxOptions.Outbound_An
                     fingerprint = it
                 }
             }
-            bean.echConfig.blankAsNull()?.let {
-                // In new version, some complex options will be deprecated, so we just do this.
-                ech = SingBoxOptions.OutboundECHOptions().apply {
-                    enabled = true
-                    config = listOf(it)
-                }
-            }
+            applyTlsFragmentAndPin(
+                bean.tlsFragment, bean.tlsRecordFragment, bean.certPublicKeySha256
+            )
+            ech = buildECHOptions(bean.enableECH, bean.echConfig, bean.echQueryServerName)
         }
     }
 }

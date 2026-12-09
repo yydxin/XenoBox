@@ -25,6 +25,12 @@ class NaiveSettingsActivity : ProfileSettingsActivity<NaiveBean>() {
         DataStore.serverHeaders = extraHeaders
         DataStore.serverInsecureConcurrency = insecureConcurrency
         DataStore.profileCacheStore.putBoolean("sUoT", sUoT)
+        DataStore.serverTlsFragment = tlsFragment
+        DataStore.serverTlsRecordFragment = tlsRecordFragment
+        DataStore.serverCertPublicKeySha256 = certPublicKeySha256
+        DataStore.serverEnableECH = enableECH
+        DataStore.serverECHConfig = echConfig
+        DataStore.serverECHQueryServerName = echQueryServerName
     }
 
     override fun NaiveBean.serialize() {
@@ -39,6 +45,12 @@ class NaiveSettingsActivity : ProfileSettingsActivity<NaiveBean>() {
         extraHeaders = DataStore.serverHeaders.replace("\r\n", "\n")
         insecureConcurrency = DataStore.serverInsecureConcurrency
         sUoT = DataStore.profileCacheStore.getBoolean("sUoT")
+        tlsFragment = DataStore.serverTlsFragment
+        tlsRecordFragment = DataStore.serverTlsRecordFragment
+        certPublicKeySha256 = DataStore.serverCertPublicKeySha256
+        enableECH = DataStore.serverEnableECH
+        echConfig = DataStore.serverECHConfig
+        echQueryServerName = DataStore.serverECHQueryServerName
     }
 
     override fun PreferenceFragmentCompat.createPreferences(

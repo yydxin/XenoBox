@@ -1,5 +1,14 @@
 # 更新记录
 
+## 0.2.28
+
+- 内核升级：sing-box 内核从 1.12 世代升至 1.14（MatsuriDayo fork 1.14.x），配置格式同步迁移（DNS 改为类型化服务器、入站嗅探改为路由规则动作），旧订阅与节点数据无缝兼容。
+- NaiveProxy 原生化：Naive 节点改走内核原生出站，不再依赖外部插件进程；同时内核新增注册 Snell 出站。
+- Hysteria2 增强：混淆类型可选 salamander / gecko（gecko 可设最小/最大包大小）；新增端口跳跃最大间隔（随机跳跃间隔）、BBR 配置（standard / conservative / aggressive）、Chrome QUIC 指纹模仿开关、Realm（NAT 会合）参数。
+- TLS 分片：所有带 TLS 的协议（VMess / VLESS / Trojan / ShadowTLS / HTTP / AnyTLS / TUIC / Hysteria / Naive）新增「TLS 分片」与「TLS 记录分片」开关。
+- 证书公钥 SHA256 锁定：所有带 TLS 的协议可填写证书公钥 SHA256（base64，可多个），连接时按公钥指纹校验。
+- ECH 统一：ECH 开关（含配置与查询域名）从 AnyTLS 与 V2Ray 系扩展到所有带 TLS 的协议表单。
+
 ## 0.2.27
 
 - 订阅流水线后半截：订阅设置新增「更新后测速清理」开关（默认关）。开启后，每次订阅更新（手动或定时自动更新）成功后自动串联：批量测速 → 删除测速失败/超时的节点 → 按延迟升序重排（无成功结果的沉底）。机场塞进订阅的信息条目（剩余流量/到期提示）不参与测速与删除，不会误删。

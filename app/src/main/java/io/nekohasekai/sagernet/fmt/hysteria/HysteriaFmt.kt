@@ -2,6 +2,8 @@ package io.nekohasekai.sagernet.fmt.hysteria
 
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.fmt.LOCALHOST
+import io.nekohasekai.sagernet.fmt.v2ray.applyTlsFragmentAndPin
+import io.nekohasekai.sagernet.fmt.v2ray.buildECHOptions
 import io.nekohasekai.sagernet.ktx.*
 import moe.matsuri.nb4a.SingBoxOptions
 import moe.matsuri.nb4a.utils.listByLineOrComma
@@ -92,12 +94,25 @@ fun parseHysteria2(url: String): HysteriaBean {
 //        link.queryParameter("downmbps")?.also {
 //            downloadMbps = it.toIntOrNull() ?: downloadMbps
 //        }
+        link.queryParameter("obfs")?.also {
+            if (it == "salamander" || it == "gecko") {
+                obfsType = it
+            }
+        }
         link.queryParameter("obfs-password")?.also {
             obfuscation = it
         }
-//        link.queryParameter("pinSHA256")?.also {
-//            // TODO your box do not support it
-//        }
+        // Gecko packet sizes: no URI standard exists; accept the kernel's
+        // JSON field names as query parameters.
+        link.queryParameter("min_packet_size")?.also {
+            obfsMinPacketSize = it.toIntOrNull() ?: obfsMinPacketSize
+        }
+        link.queryParameter("max_packet_size")?.also {
+            obfsMaxPacketSize = it.toIntOrNull() ?: obfsMaxPacketSize
+        }
+        link.queryParameter("pinSHA256")?.also {
+            certPublicKeySha256 = it
+        }
     }
 }
 
@@ -156,9 +171,25 @@ fun HysteriaBean.toUri(): String {
         if (sni.isNotBlank()) {
             builder.addQueryParameter("sni", sni)
         }
-        if (obfuscation.isNotBlank()) {
-            builder.addQueryParameter("obfs", "salamander")
-            builder.addQueryParameter("obfs-password", obfuscation)
+        val effectiveObfsType = obfsType.ifBlank {
+            if (obfuscation.isNotBlank()) "salamander" else ""
+        }
+        if (effectiveObfsType.isNotBlank()) {
+            builder.addQueryParameter("obfs", effectiveObfsType)
+            if (obfuscation.isNotBlank()) {
+                builder.addQueryParameter("obfs-password", obfuscation)
+            }
+            if (effectiveObfsType == "gecko") {
+                if (obfsMinPacketSize > 0) {
+                    builder.addQueryParameter("min_packet_size", "$obfsMinPacketSize")
+                }
+                if (obfsMaxPacketSize > 0) {
+                    builder.addQueryParameter("max_packet_size", "$obfsMaxPacketSize")
+                }
+            }
+        }
+        if (certPublicKeySha256.isNotBlank()) {
+            builder.addQueryParameter("pinSHA256", certPublicKeySha256)
         }
     }
     return builder.toLink(if (protocolVersion == 2) "hy2" else "hysteria")
@@ -310,6 +341,10 @@ fun buildSingBoxOutboundHysteriaBean(bean: HysteriaBean): SingBoxOptions.SingBox
                 }
                 insecure = bean.allowInsecure || DataStore.globalAllowInsecure
                 enabled = true
+                applyTlsFragmentAndPin(
+                    bean.tlsFragment, bean.tlsRecordFragment, bean.certPublicKeySha256
+                )
+                ech = buildECHOptions(bean.enableECH, bean.echConfig, bean.echQueryServerName)
             }
         }
 
@@ -323,12 +358,53 @@ fun buildSingBoxOutboundHysteriaBean(bean: HysteriaBean): SingBoxOptions.SingBox
                 server_ports = hopPortsToSingboxList(bean.serverPorts)
             }
             hop_interval = "${bean.hopInterval}s"
+            if (bean.hopIntervalMax > 0) {
+                hop_interval_max = "${bean.hopIntervalMax}s"
+            }
             up_mbps = bean.uploadMbps
             down_mbps = bean.downloadMbps
-            if (bean.obfuscation.isNotBlank()) {
+            // obfsType "" means auto: salamander when a password is set
+            // (the pre-gecko behavior), no obfs otherwise.
+            val effectiveObfsType = bean.obfsType.ifBlank {
+                if (bean.obfuscation.isNotBlank()) "salamander" else ""
+            }
+            if (effectiveObfsType.isNotBlank()) {
                 obfs = SingBoxOptions.Hysteria2Obfs().apply {
-                    type = "salamander"
-                    password = bean.obfuscation
+                    type = effectiveObfsType
+                    if (bean.obfuscation.isNotBlank()) {
+                        password = bean.obfuscation
+                    }
+                    if (effectiveObfsType == "gecko") {
+                        // Flattened into the obfs object by the kernel's
+                        // Hysteria2Obfs marshal; 0 leaves the kernel default.
+                        if (bean.obfsMinPacketSize > 0) {
+                            min_packet_size = bean.obfsMinPacketSize
+                        }
+                        if (bean.obfsMaxPacketSize > 0) {
+                            max_packet_size = bean.obfsMaxPacketSize
+                        }
+                    }
+                }
+            }
+            if (bean.bbrProfile.isNotBlank()) {
+                bbr_profile = bean.bbrProfile
+            }
+            if (bean.disableChromeParrot) {
+                disable_chrome_parrot = true
+            }
+            if (bean.realmServerUrl.isNotBlank() && bean.realmId.isNotBlank()) {
+                realm = SingBoxOptions.Hysteria2Realm().apply {
+                    server_url = bean.realmServerUrl
+                    realm_id = bean.realmId
+                    if (bean.realmToken.isNotBlank()) {
+                        token = bean.realmToken
+                    }
+                    if (bean.realmStunServers.isNotBlank()) {
+                        stun_servers = bean.realmStunServers.listByLineOrComma()
+                    }
+                    if (bean.realmIpVersion > 0) {
+                        ip_version = bean.realmIpVersion
+                    }
                 }
             }
 //            disable_mtu_discovery = bean.disableMtuDiscovery
@@ -349,6 +425,10 @@ fun buildSingBoxOutboundHysteriaBean(bean: HysteriaBean): SingBoxOptions.SingBox
                 }
                 insecure = bean.allowInsecure || DataStore.globalAllowInsecure
                 enabled = true
+                applyTlsFragmentAndPin(
+                    bean.tlsFragment, bean.tlsRecordFragment, bean.certPublicKeySha256
+                )
+                ech = buildECHOptions(bean.enableECH, bean.echConfig, bean.echQueryServerName)
             }
         }
 

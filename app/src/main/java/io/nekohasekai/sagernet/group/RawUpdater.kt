@@ -559,6 +559,9 @@ object RawUpdater : GroupUpdater() {
 
                                     "obfs" -> bean.obfuscation = opt.value.toString()
 
+                                    "fingerprint" -> bean.certPublicKeySha256 =
+                                        opt.value.toString()
+
                                     "auth-str" -> {
                                         bean.authPayloadType = HysteriaBean.TYPE_STRING
                                         bean.authPayload = opt.value.toString()
@@ -610,7 +613,18 @@ object RawUpdater : GroupUpdater() {
                                     "port" -> bean.serverPorts = opt.value.toString()
                                     "ports" -> hopPorts = opt.value.toString()
 
+                                    "obfs" -> bean.obfsType = opt.value.toString()
+
                                     "obfs-password" -> bean.obfuscation = opt.value.toString()
+
+                                    "obfs-min-packet-size" -> bean.obfsMinPacketSize =
+                                        opt.value.toString().toIntOrNull() ?: 0
+
+                                    "obfs-max-packet-size" -> bean.obfsMaxPacketSize =
+                                        opt.value.toString().toIntOrNull() ?: 0
+
+                                    "fingerprint" -> bean.certPublicKeySha256 =
+                                        opt.value.toString()
 
                                     "password" -> bean.authPayload = opt.value.toString()
 

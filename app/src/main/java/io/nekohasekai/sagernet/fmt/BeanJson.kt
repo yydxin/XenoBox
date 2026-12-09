@@ -164,6 +164,10 @@ private fun JsonObjectBuilder.putStandardV2RayBean(bean: StandardV2RayBean) {
     putStringField("certificates", bean.certificates)
     putBooleanField("enableECH", bean.enableECH)
     putStringField("echConfig", bean.echConfig)
+    putStringField("echQueryServerName", bean.echQueryServerName)
+    putBooleanField("tlsFragment", bean.tlsFragment)
+    putBooleanField("tlsRecordFragment", bean.tlsRecordFragment)
+    putStringField("certPublicKeySha256", bean.certPublicKeySha256)
     putBooleanField("enableMux", bean.enableMux)
     putBooleanField("muxPadding", bean.muxPadding)
     putIntField("muxType", bean.muxType)
@@ -190,6 +194,10 @@ private fun fillStandardV2RayBean(bean: StandardV2RayBean, json: JsonObject) {
     bean.certificates = json.stringField("certificates")
     bean.enableECH = json.booleanField("enableECH")
     bean.echConfig = json.stringField("echConfig")
+    bean.echQueryServerName = json.stringField("echQueryServerName")
+    bean.tlsFragment = json.booleanField("tlsFragment")
+    bean.tlsRecordFragment = json.booleanField("tlsRecordFragment")
+    bean.certPublicKeySha256 = json.stringField("certPublicKeySha256")
     bean.enableMux = json.booleanField("enableMux")
     bean.muxPadding = json.booleanField("muxPadding")
     bean.muxType = json.intField("muxType")
@@ -395,6 +403,12 @@ object NaiveBeanSerializer : BeanJsonSerializer<NaiveBean>(
         putStringField("certificates", value.certificates)
         putIntField("insecureConcurrency", value.insecureConcurrency)
         putBooleanField("sUoT", value.sUoT)
+        putBooleanField("enableECH", value.enableECH)
+        putStringField("echConfig", value.echConfig)
+        putStringField("echQueryServerName", value.echQueryServerName)
+        putBooleanField("tlsFragment", value.tlsFragment)
+        putBooleanField("tlsRecordFragment", value.tlsRecordFragment)
+        putStringField("certPublicKeySha256", value.certPublicKeySha256)
     }
 
     override fun fill(value: NaiveBean, json: JsonObject) {
@@ -407,6 +421,12 @@ object NaiveBeanSerializer : BeanJsonSerializer<NaiveBean>(
         value.certificates = json.stringField("certificates")
         value.insecureConcurrency = json.intField("insecureConcurrency")
         value.sUoT = json.booleanField("sUoT")
+        value.enableECH = json.booleanField("enableECH")
+        value.echConfig = json.stringField("echConfig")
+        value.echQueryServerName = json.stringField("echQueryServerName")
+        value.tlsFragment = json.booleanField("tlsFragment")
+        value.tlsRecordFragment = json.booleanField("tlsRecordFragment")
+        value.certPublicKeySha256 = json.stringField("certPublicKeySha256")
     }
 }
 
@@ -431,6 +451,23 @@ object HysteriaBeanSerializer : BeanJsonSerializer<HysteriaBean>(
         putIntField("connectionReceiveWindow", value.connectionReceiveWindow)
         putBooleanField("disableMtuDiscovery", value.disableMtuDiscovery)
         putIntField("hopInterval", value.hopInterval)
+        putStringField("obfsType", value.obfsType)
+        putIntField("obfsMinPacketSize", value.obfsMinPacketSize)
+        putIntField("obfsMaxPacketSize", value.obfsMaxPacketSize)
+        putIntField("hopIntervalMax", value.hopIntervalMax)
+        putStringField("bbrProfile", value.bbrProfile)
+        putBooleanField("disableChromeParrot", value.disableChromeParrot)
+        putStringField("realmServerUrl", value.realmServerUrl)
+        putStringField("realmToken", value.realmToken)
+        putStringField("realmId", value.realmId)
+        putStringField("realmStunServers", value.realmStunServers)
+        putIntField("realmIpVersion", value.realmIpVersion)
+        putBooleanField("tlsFragment", value.tlsFragment)
+        putBooleanField("tlsRecordFragment", value.tlsRecordFragment)
+        putStringField("certPublicKeySha256", value.certPublicKeySha256)
+        putBooleanField("enableECH", value.enableECH)
+        putStringField("echConfig", value.echConfig)
+        putStringField("echQueryServerName", value.echQueryServerName)
     }
 
     override fun fill(value: HysteriaBean, json: JsonObject) {
@@ -451,6 +488,23 @@ object HysteriaBeanSerializer : BeanJsonSerializer<HysteriaBean>(
         value.connectionReceiveWindow = json.intField("connectionReceiveWindow")
         value.disableMtuDiscovery = json.booleanField("disableMtuDiscovery")
         value.hopInterval = json.intField("hopInterval")
+        value.obfsType = json.stringField("obfsType")
+        value.obfsMinPacketSize = json.intField("obfsMinPacketSize")
+        value.obfsMaxPacketSize = json.intField("obfsMaxPacketSize")
+        value.hopIntervalMax = json.intField("hopIntervalMax")
+        value.bbrProfile = json.stringField("bbrProfile")
+        value.disableChromeParrot = json.booleanField("disableChromeParrot")
+        value.realmServerUrl = json.stringField("realmServerUrl")
+        value.realmToken = json.stringField("realmToken")
+        value.realmId = json.stringField("realmId")
+        value.realmStunServers = json.stringField("realmStunServers")
+        value.realmIpVersion = json.intField("realmIpVersion")
+        value.tlsFragment = json.booleanField("tlsFragment")
+        value.tlsRecordFragment = json.booleanField("tlsRecordFragment")
+        value.certPublicKeySha256 = json.stringField("certPublicKeySha256")
+        value.enableECH = json.booleanField("enableECH")
+        value.echConfig = json.stringField("echConfig")
+        value.echQueryServerName = json.stringField("echQueryServerName")
     }
 }
 
@@ -521,6 +575,12 @@ object TuicBeanSerializer : BeanJsonSerializer<TuicBean>(
         putStringField("customJSON", value.customJSON)
         putIntField("protocolVersion", value.protocolVersion)
         putStringField("uuid", value.uuid)
+        putBooleanField("enableECH", value.enableECH)
+        putStringField("echConfig", value.echConfig)
+        putStringField("echQueryServerName", value.echQueryServerName)
+        putBooleanField("tlsFragment", value.tlsFragment)
+        putBooleanField("tlsRecordFragment", value.tlsRecordFragment)
+        putStringField("certPublicKeySha256", value.certPublicKeySha256)
     }
 
     override fun fill(value: TuicBean, json: JsonObject) {
@@ -539,6 +599,12 @@ object TuicBeanSerializer : BeanJsonSerializer<TuicBean>(
         value.customJSON = json.stringField("customJSON")
         value.protocolVersion = json.intField("protocolVersion")
         value.uuid = json.stringField("uuid")
+        value.enableECH = json.booleanField("enableECH")
+        value.echConfig = json.stringField("echConfig")
+        value.echQueryServerName = json.stringField("echQueryServerName")
+        value.tlsFragment = json.booleanField("tlsFragment")
+        value.tlsRecordFragment = json.booleanField("tlsRecordFragment")
+        value.certPublicKeySha256 = json.stringField("certPublicKeySha256")
     }
 }
 
@@ -554,6 +620,11 @@ object AnyTLSBeanSerializer : BeanJsonSerializer<AnyTLSBean>(
         putStringField("utlsFingerprint", value.utlsFingerprint)
         putBooleanField("allowInsecure", value.allowInsecure)
         putStringField("echConfig", value.echConfig)
+        putBooleanField("enableECH", value.enableECH)
+        putStringField("echQueryServerName", value.echQueryServerName)
+        putBooleanField("tlsFragment", value.tlsFragment)
+        putBooleanField("tlsRecordFragment", value.tlsRecordFragment)
+        putStringField("certPublicKeySha256", value.certPublicKeySha256)
     }
 
     override fun fill(value: AnyTLSBean, json: JsonObject) {
@@ -565,6 +636,11 @@ object AnyTLSBeanSerializer : BeanJsonSerializer<AnyTLSBean>(
         value.utlsFingerprint = json.stringField("utlsFingerprint")
         value.allowInsecure = json.booleanField("allowInsecure")
         value.echConfig = json.stringField("echConfig")
+        value.enableECH = json.booleanField("enableECH")
+        value.echQueryServerName = json.stringField("echQueryServerName")
+        value.tlsFragment = json.booleanField("tlsFragment")
+        value.tlsRecordFragment = json.booleanField("tlsRecordFragment")
+        value.certPublicKeySha256 = json.stringField("certPublicKeySha256")
     }
 }
 
