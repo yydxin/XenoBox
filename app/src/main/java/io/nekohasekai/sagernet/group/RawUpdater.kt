@@ -42,6 +42,23 @@ import org.yaml.snakeyaml.error.YAMLException
 import java.io.StringReader
 import androidx.core.net.toUri
 
+/**
+ * Parses the subscription's custom header text: one `Key: Value` pair per
+ * line. Blank and malformed lines are skipped, and a `User-Agent` line is
+ * ignored because the dedicated customUserAgent field owns that header.
+ */
+internal fun parseCustomHeaders(text: String?): List<Pair<String, String>> {
+    if (text.isNullOrBlank()) return emptyList()
+    return text.lineSequence().mapNotNull { line ->
+        val separator = line.indexOf(':')
+        if (separator <= 0) return@mapNotNull null
+        val key = line.substring(0, separator).trim()
+        val value = line.substring(separator + 1).trim()
+        if (key.isEmpty() || value.isEmpty() || key.equals("User-Agent", ignoreCase = true)) null
+        else key to value
+    }.toList()
+}
+
 @Suppress("EXPERIMENTAL_API_USAGE")
 object RawUpdater : GroupUpdater() {
 
@@ -71,6 +88,9 @@ object RawUpdater : GroupUpdater() {
                     if (DataStore.allowInsecureOnRequest) allowInsecure()
                     setURL(subscription.link)
                     setUserAgent(subscription.customUserAgent.takeIf { it.isNotBlank() } ?: USER_AGENT)
+                    for ((key, value) in parseCustomHeaders(subscription.customHeaders)) {
+                        setHeader(key, value)
+                    }
                 }.execute()
                 proxies = parseRaw(Util.getStringBox(response.contentString))
                     ?: error(app.getString(R.string.no_proxies_found))
@@ -539,6 +559,9 @@ object RawUpdater : GroupUpdater() {
 
                                     "obfs" -> bean.obfuscation = opt.value.toString()
 
+                                    "fingerprint" -> bean.certPublicKeySha256 =
+                                        opt.value.toString()
+
                                     "auth-str" -> {
                                         bean.authPayloadType = HysteriaBean.TYPE_STRING
                                         bean.authPayload = opt.value.toString()
@@ -590,7 +613,18 @@ object RawUpdater : GroupUpdater() {
                                     "port" -> bean.serverPorts = opt.value.toString()
                                     "ports" -> hopPorts = opt.value.toString()
 
+                                    "obfs" -> bean.obfsType = opt.value.toString()
+
                                     "obfs-password" -> bean.obfuscation = opt.value.toString()
+
+                                    "obfs-min-packet-size" -> bean.obfsMinPacketSize =
+                                        opt.value.toString().toIntOrNull() ?: 0
+
+                                    "obfs-max-packet-size" -> bean.obfsMaxPacketSize =
+                                        opt.value.toString().toIntOrNull() ?: 0
+
+                                    "fingerprint" -> bean.certPublicKeySha256 =
+                                        opt.value.toString()
 
                                     "password" -> bean.authPayload = opt.value.toString()
 

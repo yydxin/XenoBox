@@ -54,6 +54,16 @@ public abstract class StandardV2RayBean extends AbstractBean {
 
     public String echConfig;
 
+    public String echQueryServerName;
+
+    // --------------------------------------- tls fragment & pinning (version 5)
+
+    public Boolean tlsFragment;
+
+    public Boolean tlsRecordFragment;
+
+    public String certPublicKeySha256;
+
     // --------------------------------------- Mux
 
     public Boolean enableMux;
@@ -103,6 +113,11 @@ public abstract class StandardV2RayBean extends AbstractBean {
 
         if (enableECH == null) enableECH = false;
         if (JavaUtil.isNullOrBlank(echConfig)) echConfig = "";
+        if (JavaUtil.isNullOrBlank(echQueryServerName)) echQueryServerName = "";
+
+        if (tlsFragment == null) tlsFragment = false;
+        if (tlsRecordFragment == null) tlsRecordFragment = false;
+        if (JavaUtil.isNullOrBlank(certPublicKeySha256)) certPublicKeySha256 = "";
 
         if (enableMux == null) enableMux = false;
         if (muxPadding == null) muxPadding = false;
@@ -112,7 +127,7 @@ public abstract class StandardV2RayBean extends AbstractBean {
 
     @Override
     public void serialize(ByteBufferOutput output) {
-        output.writeInt(4);
+        output.writeInt(5);
         super.serialize(output);
         output.writeString(uuid);
         output.writeString(encryption);
@@ -165,6 +180,14 @@ public abstract class StandardV2RayBean extends AbstractBean {
         output.writeBoolean(muxPadding);
         output.writeInt(muxType);
         output.writeInt(muxConcurrency);
+
+        // version 5 appends (old payloads end at muxConcurrency);
+        // null-safe like SubscriptionBean: a bean whose defaults were
+        // never initialized must still serialize.
+        output.writeBoolean(tlsFragment != null && tlsFragment);
+        output.writeBoolean(tlsRecordFragment != null && tlsRecordFragment);
+        output.writeString(certPublicKeySha256);
+        output.writeString(echQueryServerName);
     }
 
     @Override
@@ -255,6 +278,13 @@ public abstract class StandardV2RayBean extends AbstractBean {
             muxPadding = input.readBoolean();
             muxType = input.readInt();
             muxConcurrency = input.readInt();
+        }
+
+        if (version >= 5) {
+            tlsFragment = input.readBoolean();
+            tlsRecordFragment = input.readBoolean();
+            certPublicKeySha256 = input.readString();
+            echQueryServerName = input.readString();
         }
     }
 

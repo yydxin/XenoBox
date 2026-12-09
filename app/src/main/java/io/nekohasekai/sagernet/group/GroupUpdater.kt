@@ -52,11 +52,6 @@ abstract class GroupUpdater {
         val ipv6First = ipv6Mode >= IPv6Mode.PREFER
 
         for (profile in profiles) {
-            when (profile) {
-                // SNI rewrite unsupported
-                is NaiveBean -> continue
-            }
-
             if (profile.serverAddress.isIpAddress()) continue
 
             launch(lookupDispatcher) {
@@ -114,6 +109,10 @@ abstract class GroupUpdater {
                 is HysteriaBean -> {
                     if (sni.isBlank()) sni = bean.serverAddress
                 }
+
+                is NaiveBean -> {
+                    if (sni.isBlank()) sni = bean.serverAddress
+                }
             }
 
             bean.serverAddress = address
@@ -145,6 +144,18 @@ abstract class GroupUpdater {
                 if (byUser && !connected && (subscription.updateWhenConnectedOnly || subscription.link.startsWith("http://")) &&
                     interaction?.confirm(app.getString(R.string.update_subscription_warning)) != true) return false
                 RawUpdater.doUpdate(proxyGroup, subscription, interaction, byUser)
+                if (subscription.postUpdatePipeline == true) {
+                    // Opt-in cleanup: test the refreshed group, drop dead
+                    // nodes and order by delay. A pipeline failure must not
+                    // turn a successful subscription update into a failure.
+                    try {
+                        io.xenobox.android.data.SubscriptionPipeline.run(proxyGroup.id)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Logs.w("Post-update pipeline failed (${error.javaClass.simpleName})")
+                    }
+                }
                 return true
             } catch (error: CancellationException) {
                 throw error

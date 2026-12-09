@@ -26,6 +26,15 @@ public class NaiveBean extends AbstractBean {
     // sing-box socks
     public Boolean sUoT;
 
+    // TLS extras (version 4): ECH, fragmentation, public key pinning
+
+    public Boolean enableECH;
+    public String echConfig;
+    public String echQueryServerName;
+    public Boolean tlsFragment;
+    public Boolean tlsRecordFragment;
+    public String certPublicKeySha256;
+
     @Override
     public void initializeDefaultValues() {
         if (serverPort == null) serverPort = 443;
@@ -38,11 +47,17 @@ public class NaiveBean extends AbstractBean {
         if (sni == null) sni = "";
         if (insecureConcurrency == null) insecureConcurrency = 0;
         if (sUoT == null) sUoT = false;
+        if (enableECH == null) enableECH = false;
+        if (echConfig == null) echConfig = "";
+        if (echQueryServerName == null) echQueryServerName = "";
+        if (tlsFragment == null) tlsFragment = false;
+        if (tlsRecordFragment == null) tlsRecordFragment = false;
+        if (certPublicKeySha256 == null) certPublicKeySha256 = "";
     }
 
     @Override
     public void serialize(ByteBufferOutput output) {
-        output.writeInt(3);
+        output.writeInt(4);
         super.serialize(output);
         output.writeString(proto);
         output.writeString(username);
@@ -53,6 +68,15 @@ public class NaiveBean extends AbstractBean {
         output.writeString(sni);
         output.writeInt(insecureConcurrency);
         output.writeBoolean(sUoT);
+
+        // version 4 appends (old payloads end at sUoT); null-safe like
+        // SubscriptionBean for beans whose defaults were never initialized.
+        output.writeBoolean(enableECH != null && enableECH);
+        output.writeString(echConfig);
+        output.writeString(echQueryServerName);
+        output.writeBoolean(tlsFragment != null && tlsFragment);
+        output.writeBoolean(tlsRecordFragment != null && tlsRecordFragment);
+        output.writeString(certPublicKeySha256);
     }
 
     @Override
@@ -72,6 +96,14 @@ public class NaiveBean extends AbstractBean {
         }
         if (version >= 3) {
             sUoT = input.readBoolean();
+        }
+        if (version >= 4) {
+            enableECH = input.readBoolean();
+            echConfig = input.readString();
+            echQueryServerName = input.readString();
+            tlsFragment = input.readBoolean();
+            tlsRecordFragment = input.readBoolean();
+            certPublicKeySha256 = input.readString();
         }
     }
 

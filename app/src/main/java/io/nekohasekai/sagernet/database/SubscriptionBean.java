@@ -19,6 +19,8 @@ public class SubscriptionBean extends Serializable {
     public Boolean deduplication;
     public Boolean updateWhenConnectedOnly;
     public String customUserAgent;
+    public String customHeaders;
+    public Boolean postUpdatePipeline;
     public Boolean autoUpdate;
     public Integer autoUpdateDelay;
     public Integer lastUpdated;
@@ -44,7 +46,10 @@ public class SubscriptionBean extends Serializable {
 
     @Override
     public void serializeToBuffer(ByteBufferOutput output) {
-        output.writeInt(1);
+        // Version 2 appends customHeaders and postUpdatePipeline at the end;
+        // version 1 payloads (written by 0.2.26 and earlier) simply lack them
+        // and deserialize to their defaults.
+        output.writeInt(2);
 
         output.writeInt(type);
 
@@ -59,6 +64,9 @@ public class SubscriptionBean extends Serializable {
         output.writeInt(lastUpdated);
 
         output.writeString(subscriptionUserinfo);
+
+        output.writeString(customHeaders);
+        output.writeBoolean(postUpdatePipeline != null && postUpdatePipeline);
     }
 
     public void serializeForShare(ByteBufferOutput output) {
@@ -88,6 +96,13 @@ public class SubscriptionBean extends Serializable {
         autoUpdateDelay = input.readInt();
         lastUpdated = input.readInt();
         subscriptionUserinfo = input.readString();
+        if (version >= 2) {
+            customHeaders = input.readString();
+            postUpdatePipeline = input.readBoolean();
+        } else {
+            customHeaders = "";
+            postUpdatePipeline = false;
+        }
     }
 
     public void deserializeFromShare(ByteBufferInput input) {
@@ -110,6 +125,8 @@ public class SubscriptionBean extends Serializable {
         if (deduplication == null) deduplication = false;
         if (updateWhenConnectedOnly == null) updateWhenConnectedOnly = false;
         if (customUserAgent == null) customUserAgent = "";
+        if (customHeaders == null) customHeaders = "";
+        if (postUpdatePipeline == null) postUpdatePipeline = false;
         if (autoUpdate == null) autoUpdate = false;
         if (autoUpdateDelay == null) autoUpdateDelay = 1440;
         if (lastUpdated == null) lastUpdated = 0;

@@ -34,6 +34,24 @@
             app:title="@string/hysteria_obfs"
             app:useSimpleSummaryProvider="true" />
         <moe.matsuri.nb4a.ui.SimpleMenuPreference
+            app:defaultValue=""
+            app:entries="@array/hysteria_obfs_type"
+            app:entryValues="@array/hysteria_obfs_type_value"
+            app:icon="@drawable/ic_baseline_texture_24"
+            app:key="serverObfsType"
+            app:title="@string/hysteria_obfs_type"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_texture_24"
+            app:key="serverObfsMinPacketSize"
+            app:title="@string/obfs_min_packet_size"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_texture_24"
+            app:key="serverObfsMaxPacketSize"
+            app:title="@string/obfs_max_packet_size"
+            app:useSimpleSummaryProvider="true" />
+        <moe.matsuri.nb4a.ui.SimpleMenuPreference
             app:entries="@array/hysteria_auth_type"
             app:entryValues="@array/int_array_3"
             app:icon="@drawable/ic_baseline_compare_arrows_24"
@@ -101,6 +119,84 @@
             app:key="hopInterval"
             app:title="@string/hop_interval"
             app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:key="hopIntervalMax"
+            app:title="@string/hop_interval_max"
+            app:useSimpleSummaryProvider="true" />
+        <moe.matsuri.nb4a.ui.SimpleMenuPreference
+            app:defaultValue=""
+            app:entries="@array/bbr_profile"
+            app:entryValues="@array/bbr_profile_value"
+            app:icon="@drawable/ic_baseline_compare_arrows_24"
+            app:key="serverBbrProfile"
+            app:title="@string/bbr_profile"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_fingerprint_24"
+            app:key="serverDisableChromeParrot"
+            app:title="@string/disable_chrome_parrot" />
     </PreferenceCategory>
 
-</PreferenceScreen> 
+    <PreferenceCategory
+        app:key="serverTlsExtrasCategory"
+        app:title="@string/security_settings">
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="serverTlsFragment"
+            app:title="@string/tls_fragment" />
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="serverTlsRecordFragment"
+            app:title="@string/tls_record_fragment" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_vpn_key_24"
+            app:key="serverCertPublicKeySha256"
+            app:title="@string/cert_public_key_sha256"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:icon="@drawable/ic_baseline_security_24"
+            app:key="serverEnableECH"
+            app:title="@string/enable_ech" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_nfc_24"
+            app:key="serverECHConfig"
+            app:title="@string/ech_config"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_nfc_24"
+            app:key="serverECHQueryServerName"
+            app:title="@string/ech_query_server_name"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:key="serverRealmCategory"
+        app:title="@string/hysteria_realm">
+        <EditTextPreference
+            app:icon="@drawable/ic_hardware_router"
+            app:key="serverRealmUrl"
+            app:title="@string/realm_server_url"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:dialogLayout="@layout/layout_password_dialog"
+            app:icon="@drawable/ic_settings_password"
+            app:key="serverRealmToken"
+            app:title="@string/realm_token" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_texture_24"
+            app:key="serverRealmId"
+            app:title="@string/realm_id"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_hardware_router"
+            app:key="serverRealmStunServers"
+            app:title="@string/realm_stun_servers"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_baseline_texture_24"
+            app:key="serverRealmIpVersion"
+            app:title="@string/realm_ip_version"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
+</PreferenceScreen>

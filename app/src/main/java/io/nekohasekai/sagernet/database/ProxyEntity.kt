@@ -307,7 +307,9 @@ data class ProxyEntity(
         return when (type) {
             TYPE_TROJAN_GO -> true
             TYPE_MIERU -> true
-            TYPE_NAIVE -> true
+            // NaiveProxy is a native sing-box outbound since the 1.14
+            // kernel upgrade; it no longer runs as an external plugin.
+            TYPE_NAIVE -> false
             TYPE_HYSTERIA -> !hysteriaBean!!.canUseSingBox()
             TYPE_NEKO -> true
             else -> false

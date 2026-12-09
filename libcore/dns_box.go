@@ -120,6 +120,20 @@ func (p *platformLocalDNSTransport) Exchange(ctx context.Context, message *mDNS.
 	}
 }
 
+// Reset implements the sing-box 1.14 adapter.DNSTransport method; the
+// platform resolver holds no connections of its own, so it is a no-op.
+func (p *platformLocalDNSTransport) Reset() {
+}
+
+// ExchangeAsync implements the sing-box 1.14 adapter.DNSTransport method;
+// the platform lookup is blocking, so it runs on a goroutine.
+func (p *platformLocalDNSTransport) ExchangeAsync(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error)) {
+	go func() {
+		response, err := p.Exchange(ctx, message)
+		callback(response, err)
+	}()
+}
+
 type Func interface {
 	Invoke() error
 }

@@ -398,6 +398,32 @@
         <item>2</item>
     </string-array>
 
+    <string-array name="hysteria_obfs_type">
+        <item>Auto</item>
+        <item>salamander</item>
+        <item>gecko</item>
+    </string-array>
+
+    <string-array name="hysteria_obfs_type_value">
+        <item></item>
+        <item>salamander</item>
+        <item>gecko</item>
+    </string-array>
+
+    <string-array name="bbr_profile">
+        <item>Default</item>
+        <item>standard</item>
+        <item>conservative</item>
+        <item>aggressive</item>
+    </string-array>
+
+    <string-array name="bbr_profile_value">
+        <item></item>
+        <item>standard</item>
+        <item>conservative</item>
+        <item>aggressive</item>
+    </string-array>
+
     <string-array name="tuic_version">
         <item>5</item>
         <item>4</item>

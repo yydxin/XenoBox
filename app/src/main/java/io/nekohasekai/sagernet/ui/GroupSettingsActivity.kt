@@ -58,6 +58,8 @@ class GroupSettingsActivity(
         DataStore.subscriptionDeduplication = subscription.deduplication
         DataStore.subscriptionUpdateWhenConnectedOnly = subscription.updateWhenConnectedOnly
         DataStore.subscriptionUserAgent = subscription.customUserAgent
+        DataStore.subscriptionCustomHeaders = subscription.customHeaders
+        DataStore.subscriptionPostUpdatePipeline = subscription.postUpdatePipeline
         DataStore.subscriptionAutoUpdate = subscription.autoUpdate
         DataStore.subscriptionAutoUpdateDelay = subscription.autoUpdateDelay
     }
@@ -79,6 +81,8 @@ class GroupSettingsActivity(
                 deduplication = DataStore.subscriptionDeduplication
                 updateWhenConnectedOnly = DataStore.subscriptionUpdateWhenConnectedOnly
                 customUserAgent = DataStore.subscriptionUserAgent
+                customHeaders = DataStore.subscriptionCustomHeaders
+                postUpdatePipeline = DataStore.subscriptionPostUpdatePipeline
                 autoUpdate = DataStore.subscriptionAutoUpdate
                 autoUpdateDelay = DataStore.subscriptionAutoUpdateDelay
             }

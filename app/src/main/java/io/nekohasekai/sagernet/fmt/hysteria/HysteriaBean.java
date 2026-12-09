@@ -32,6 +32,34 @@ public class HysteriaBean extends AbstractBean {
     public Boolean disableMtuDiscovery;
     public Integer hopInterval;
 
+    // HY2 obfs (version 8): obfsType is "" (auto: salamander when a
+    // password is set), "salamander" or "gecko"; the packet sizes only
+    // apply to gecko.
+
+    public String obfsType;
+    public Integer obfsMinPacketSize;
+    public Integer obfsMaxPacketSize;
+    public Integer hopIntervalMax;
+    public String bbrProfile;
+    public Boolean disableChromeParrot;
+
+    // HY2 realm (NAT rendezvous), version 8
+
+    public String realmServerUrl;
+    public String realmToken;
+    public String realmId;
+    public String realmStunServers;
+    public Integer realmIpVersion;
+
+    // TLS extras shared with the other TLS beans (version 8)
+
+    public Boolean tlsFragment;
+    public Boolean tlsRecordFragment;
+    public String certPublicKeySha256;
+    public Boolean enableECH;
+    public String echConfig;
+    public String echQueryServerName;
+
     // HY1
 
     public String alpn;
@@ -78,11 +106,29 @@ public class HysteriaBean extends AbstractBean {
         if (disableMtuDiscovery == null) disableMtuDiscovery = false;
         if (hopInterval == null) hopInterval = 10;
         if (serverPorts == null) serverPorts = "443";
+
+        if (obfsType == null) obfsType = "";
+        if (obfsMinPacketSize == null) obfsMinPacketSize = 0;
+        if (obfsMaxPacketSize == null) obfsMaxPacketSize = 0;
+        if (hopIntervalMax == null) hopIntervalMax = 0;
+        if (bbrProfile == null) bbrProfile = "";
+        if (disableChromeParrot == null) disableChromeParrot = false;
+        if (realmServerUrl == null) realmServerUrl = "";
+        if (realmToken == null) realmToken = "";
+        if (realmId == null) realmId = "";
+        if (realmStunServers == null) realmStunServers = "";
+        if (realmIpVersion == null) realmIpVersion = 0;
+        if (tlsFragment == null) tlsFragment = false;
+        if (tlsRecordFragment == null) tlsRecordFragment = false;
+        if (certPublicKeySha256 == null) certPublicKeySha256 = "";
+        if (enableECH == null) enableECH = false;
+        if (echConfig == null) echConfig = "";
+        if (echQueryServerName == null) echQueryServerName = "";
     }
 
     @Override
     public void serialize(ByteBufferOutput output) {
-        output.writeInt(7);
+        output.writeInt(8);
         super.serialize(output);
 
         output.writeInt(protocolVersion);
@@ -104,6 +150,27 @@ public class HysteriaBean extends AbstractBean {
         output.writeBoolean(disableMtuDiscovery);
         output.writeInt(hopInterval);
         output.writeString(serverPorts);
+
+        // version 8 appends (old payloads end at serverPorts);
+        // null-safe like SubscriptionBean: a bean whose defaults were
+        // never initialized must still serialize.
+        output.writeString(obfsType);
+        output.writeInt(obfsMinPacketSize == null ? 0 : obfsMinPacketSize);
+        output.writeInt(obfsMaxPacketSize == null ? 0 : obfsMaxPacketSize);
+        output.writeInt(hopIntervalMax == null ? 0 : hopIntervalMax);
+        output.writeString(bbrProfile);
+        output.writeBoolean(disableChromeParrot != null && disableChromeParrot);
+        output.writeString(realmServerUrl);
+        output.writeString(realmToken);
+        output.writeString(realmId);
+        output.writeString(realmStunServers);
+        output.writeInt(realmIpVersion == null ? 0 : realmIpVersion);
+        output.writeBoolean(tlsFragment != null && tlsFragment);
+        output.writeBoolean(tlsRecordFragment != null && tlsRecordFragment);
+        output.writeString(certPublicKeySha256);
+        output.writeBoolean(enableECH != null && enableECH);
+        output.writeString(echConfig);
+        output.writeString(echQueryServerName);
     }
 
     @Override
@@ -147,6 +214,25 @@ public class HysteriaBean extends AbstractBean {
             } else {
                 serverPorts = serverPort.toString();
             }
+        }
+        if (version >= 8) {
+            obfsType = input.readString();
+            obfsMinPacketSize = input.readInt();
+            obfsMaxPacketSize = input.readInt();
+            hopIntervalMax = input.readInt();
+            bbrProfile = input.readString();
+            disableChromeParrot = input.readBoolean();
+            realmServerUrl = input.readString();
+            realmToken = input.readString();
+            realmId = input.readString();
+            realmStunServers = input.readString();
+            realmIpVersion = input.readInt();
+            tlsFragment = input.readBoolean();
+            tlsRecordFragment = input.readBoolean();
+            certPublicKeySha256 = input.readString();
+            enableECH = input.readBoolean();
+            echConfig = input.readString();
+            echQueryServerName = input.readString();
         }
     }
 

@@ -1,13 +1,10 @@
 package io.xenobox.android.data
 
 import android.net.Uri
-import android.os.SystemClock
 import androidx.room.withTransaction
 import io.nekohasekai.sagernet.GroupOrder
 import io.nekohasekai.sagernet.GroupType
-import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.ServiceDiagnostics
-import io.nekohasekai.sagernet.bg.proto.UrlTest
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupManager
 import io.nekohasekai.sagernet.database.ProfileManager
@@ -27,17 +24,9 @@ import io.nekohasekai.sagernet.group.RawUpdater
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.SubscriptionFoundException
 import java.io.IOException
-import java.net.InetSocketAddress
-import java.net.Socket
-import java.net.SocketTimeoutException
 import java.util.concurrent.Callable
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
@@ -280,7 +269,8 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
 
     fun subscription(id: Long): SubscriptionEdit? = groups.getById(id)?.subscription?.let {
         SubscriptionEdit(it.link.orEmpty(), it.autoUpdate == true, it.autoUpdateDelay ?: 1440,
-            it.forceResolve == true, it.deduplication == true, it.updateWhenConnectedOnly == true, it.customUserAgent.orEmpty())
+            it.forceResolve == true, it.deduplication == true, it.updateWhenConnectedOnly == true, it.customUserAgent.orEmpty(),
+            it.customHeaders.orEmpty(), it.postUpdatePipeline == true)
     }
 
     suspend fun saveGroup(id: Long?, name: String, edit: GroupEdit): Long {
@@ -306,6 +296,8 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
             subscription.deduplication = settings.deduplicate
             subscription.updateWhenConnectedOnly = settings.onlyWhenConnected
             subscription.customUserAgent = settings.userAgent
+            subscription.customHeaders = settings.customHeaders
+            subscription.postUpdatePipeline = settings.postUpdatePipeline
             group.subscription = subscription
         } else {
             require(group.subscription == null)
@@ -511,44 +503,8 @@ class ConfigurationRepository(private val preferences: V2Preferences) {
         }
     }
 
-    suspend fun testGroup(groupId: Long, url: Boolean, progress: (Int, Int) -> Unit) = coroutineScope {
-        val list = profiles.getByGroup(groupId).filter { url || it.requireBean().canTCPing() }
-        val next = AtomicInteger()
-        val completed = AtomicInteger()
-        progress(0, list.size)
-        List(minOf(list.size, DataStore.connectionTestConcurrent.coerceIn(1, 12))) {
-            async(Dispatchers.IO) {
-                val tester = UrlTest()
-                while (true) {
-                    ensureActive()
-                    val item = list.getOrNull(next.getAndIncrement()) ?: break
-                    val result = try {
-                        Triple(1, if (url) tester.doTest(item) else tcpDelay(item.requireBean()), null)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: SocketTimeoutException) {
-                        Triple(2, 0, "连接超时")
-                    } catch (_: Exception) {
-                        Triple(3, 0, "连接失败")
-                    }
-                    ensureActive()
-                    profiles.updateTest(item.id, result.first, result.second, result.third)
-                    progress(completed.incrementAndGet(), list.size)
-                }
-            }
-        }.awaitAll()
-        list.size
-    }
-
-    private fun tcpDelay(bean: AbstractBean): Int {
-        val network = SagerNet.underlyingNetwork
-        val address = network?.getAllByName(bean.serverAddress)?.firstOrNull()
-        val target = address?.let { InetSocketAddress(it, bean.serverPort) }
-            ?: InetSocketAddress(bean.serverAddress, bean.serverPort)
-        val start = SystemClock.elapsedRealtime()
-        (network?.socketFactory?.createSocket() ?: Socket()).use { it.connect(target, 3_000) }
-        return (SystemClock.elapsedRealtime() - start).toInt()
-    }
+    suspend fun testGroup(groupId: Long, url: Boolean, progress: (Int, Int) -> Unit): Int =
+        GroupTester.testProfiles(profiles.getByGroup(groupId), url, progress)
 }
 
 private data class GroupDeletionImpact(
@@ -567,6 +523,8 @@ data class SubscriptionEdit(
     val deduplicate: Boolean = false,
     val onlyWhenConnected: Boolean = false,
     val userAgent: String = "",
+    val customHeaders: String = "",
+    val postUpdatePipeline: Boolean = false,
 )
 
 data class GroupEdit(
