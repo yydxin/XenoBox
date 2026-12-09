@@ -151,22 +151,24 @@ public class HysteriaBean extends AbstractBean {
         output.writeInt(hopInterval);
         output.writeString(serverPorts);
 
-        // version 8 appends (old payloads end at serverPorts)
+        // version 8 appends (old payloads end at serverPorts);
+        // null-safe like SubscriptionBean: a bean whose defaults were
+        // never initialized must still serialize.
         output.writeString(obfsType);
-        output.writeInt(obfsMinPacketSize);
-        output.writeInt(obfsMaxPacketSize);
-        output.writeInt(hopIntervalMax);
+        output.writeInt(obfsMinPacketSize == null ? 0 : obfsMinPacketSize);
+        output.writeInt(obfsMaxPacketSize == null ? 0 : obfsMaxPacketSize);
+        output.writeInt(hopIntervalMax == null ? 0 : hopIntervalMax);
         output.writeString(bbrProfile);
-        output.writeBoolean(disableChromeParrot);
+        output.writeBoolean(disableChromeParrot != null && disableChromeParrot);
         output.writeString(realmServerUrl);
         output.writeString(realmToken);
         output.writeString(realmId);
         output.writeString(realmStunServers);
-        output.writeInt(realmIpVersion);
-        output.writeBoolean(tlsFragment);
-        output.writeBoolean(tlsRecordFragment);
+        output.writeInt(realmIpVersion == null ? 0 : realmIpVersion);
+        output.writeBoolean(tlsFragment != null && tlsFragment);
+        output.writeBoolean(tlsRecordFragment != null && tlsRecordFragment);
         output.writeString(certPublicKeySha256);
-        output.writeBoolean(enableECH);
+        output.writeBoolean(enableECH != null && enableECH);
         output.writeString(echConfig);
         output.writeString(echQueryServerName);
     }

@@ -69,12 +69,13 @@ public class NaiveBean extends AbstractBean {
         output.writeInt(insecureConcurrency);
         output.writeBoolean(sUoT);
 
-        // version 4 appends (old payloads end at sUoT)
-        output.writeBoolean(enableECH);
+        // version 4 appends (old payloads end at sUoT); null-safe like
+        // SubscriptionBean for beans whose defaults were never initialized.
+        output.writeBoolean(enableECH != null && enableECH);
         output.writeString(echConfig);
         output.writeString(echQueryServerName);
-        output.writeBoolean(tlsFragment);
-        output.writeBoolean(tlsRecordFragment);
+        output.writeBoolean(tlsFragment != null && tlsFragment);
+        output.writeBoolean(tlsRecordFragment != null && tlsRecordFragment);
         output.writeString(certPublicKeySha256);
     }
 

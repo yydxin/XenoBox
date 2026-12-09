@@ -86,12 +86,13 @@ public class TuicBean extends AbstractBean {
         output.writeInt(protocolVersion);
         output.writeString(uuid);
 
-        // version 3 appends (old payloads end at uuid)
-        output.writeBoolean(enableECH);
+        // version 3 appends (old payloads end at uuid); null-safe like
+        // SubscriptionBean for beans whose defaults were never initialized.
+        output.writeBoolean(enableECH != null && enableECH);
         output.writeString(echConfig);
         output.writeString(echQueryServerName);
-        output.writeBoolean(tlsFragment);
-        output.writeBoolean(tlsRecordFragment);
+        output.writeBoolean(tlsFragment != null && tlsFragment);
+        output.writeBoolean(tlsRecordFragment != null && tlsRecordFragment);
         output.writeString(certPublicKeySha256);
     }
 

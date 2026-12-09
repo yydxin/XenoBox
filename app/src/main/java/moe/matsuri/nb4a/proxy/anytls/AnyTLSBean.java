@@ -74,11 +74,13 @@ public class AnyTLSBean extends AbstractBean {
         output.writeBoolean(allowInsecure);
         output.writeString(echConfig);
 
-        // version 1 appends (old payloads end at echConfig)
-        output.writeBoolean(enableECH);
+        // version 1 appends (old payloads end at echConfig); null-safe
+        // like SubscriptionBean for beans whose defaults were never
+        // initialized.
+        output.writeBoolean(enableECH != null && enableECH);
         output.writeString(echQueryServerName);
-        output.writeBoolean(tlsFragment);
-        output.writeBoolean(tlsRecordFragment);
+        output.writeBoolean(tlsFragment != null && tlsFragment);
+        output.writeBoolean(tlsRecordFragment != null && tlsRecordFragment);
         output.writeString(certPublicKeySha256);
     }
 

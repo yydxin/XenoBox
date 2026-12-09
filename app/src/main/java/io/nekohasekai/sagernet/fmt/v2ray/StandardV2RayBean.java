@@ -181,9 +181,11 @@ public abstract class StandardV2RayBean extends AbstractBean {
         output.writeInt(muxType);
         output.writeInt(muxConcurrency);
 
-        // version 5 appends (old payloads end at muxConcurrency)
-        output.writeBoolean(tlsFragment);
-        output.writeBoolean(tlsRecordFragment);
+        // version 5 appends (old payloads end at muxConcurrency);
+        // null-safe like SubscriptionBean: a bean whose defaults were
+        // never initialized must still serialize.
+        output.writeBoolean(tlsFragment != null && tlsFragment);
+        output.writeBoolean(tlsRecordFragment != null && tlsRecordFragment);
         output.writeString(certPublicKeySha256);
         output.writeString(echQueryServerName);
     }
