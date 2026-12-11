@@ -304,5 +304,9 @@ func (w *boxPlatformLogWriterWrapper) WriteMessage(level uint8, message string) 
 	if !strings.HasSuffix(message, "\n") {
 		message += "\n"
 	}
-	neko_log.LogWriter.Write([]byte(message))
+	// LogWriter is nil until neko_log.Init runs; a log line must never
+	// panic the core start path.
+	if neko_log.LogWriter != nil {
+		neko_log.LogWriter.Write([]byte(message))
+	}
 }

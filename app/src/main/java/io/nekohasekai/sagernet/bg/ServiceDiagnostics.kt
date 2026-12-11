@@ -81,7 +81,12 @@ internal object ServiceDiagnostics {
 
     fun failure(context: Context, stage: ServiceStage, error: Throwable): String {
         val type = symbol(error.javaClass.name).substringAfterLast('.')
-        val summary = "${stage.label}失败 · $type"
+        val message = scrubbedMessage(error.message.orEmpty())
+        val summary = if (message.isEmpty()) {
+            "${stage.label}失败 · $type"
+        } else {
+            "${stage.label}失败 · $type: $message"
+        }
         append(context, ServiceDiagnostic(System.currentTimeMillis(), "ERROR", stage.label, summary, safeTrace(error)))
         return when (error) {
             is EmptyProxyChainException -> context.getString(R.string.empty_proxy_chain)
@@ -100,6 +105,27 @@ internal object ServiceDiagnostics {
         return (phrases + indices + exit).distinct().joinToString(" • ")
     }
 
+    // The full error message, with anything that could identify a server
+    // or credential scrubbed out. The old whitelist-only approach dropped
+    // the actual cause entirely (e.g. a gomobile proxyerror whose message
+    // matched no known phrase), leaving nothing to diagnose from.
+    private val scrubPatterns = listOf(
+        Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://\S+""") to "<url>",
+        Regex("""\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b""") to "<uuid>",
+        Regex("""\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b""") to "<ip>",
+        Regex("""\[[0-9a-fA-F:]{2,}\](?::\d{1,5})?""") to "<ip>",
+        Regex("""\b(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?::\d{1,5})?\b""") to "<host>",
+        Regex("""[A-Za-z0-9+/=_-]{24,}""") to "<token>",
+    )
+
+    private fun scrubbedMessage(message: String): String {
+        var result = message.replace(Regex("""\s+"""), " ").trim()
+        for ((pattern, replacement) in scrubPatterns) {
+            result = pattern.replace(result, replacement)
+        }
+        return result.take(400)
+    }
+
     private fun safeTrace(error: Throwable): String = buildString {
         val seen = HashSet<Throwable>()
         var cause: Throwable? = error
@@ -108,6 +134,8 @@ internal object ServiceDiagnostics {
             if (!seen.add(current)) return@buildString
             if (index > 0) append("Caused by: ")
             appendLine(symbol(current.javaClass.name))
+            val message = scrubbedMessage(current.message.orEmpty())
+            if (message.isNotEmpty()) appendLine(message)
             val context = safeCoreDetails(current.message.orEmpty())
             if (context.isNotEmpty()) appendLine(context)
             current.stackTrace.take(15).forEach { frame ->

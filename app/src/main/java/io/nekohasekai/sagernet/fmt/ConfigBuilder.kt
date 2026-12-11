@@ -759,10 +759,13 @@ fun buildConfig(
             }
         }
 
+        // No detour on dns-local/dns-direct: sing-box 1.14 rejects a
+        // detour to an empty direct outbound at DNS transport start
+        // ("detour to an empty direct outbound makes no sense"), and an
+        // empty detour already dials directly with interface control.
         dns.servers.add(DNSServerOptions().apply {
             type = "local"
             tag = "dns-local"
-            detour = TAG_DIRECT
         })
 
         directDNS.firstOrNull().let {
@@ -772,7 +775,6 @@ fun buildConfig(
                     "dns-local"
                 )
                 tag = "dns-direct"
-                detour = TAG_DIRECT
             })
         }
 

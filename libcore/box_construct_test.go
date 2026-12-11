@@ -15,8 +15,8 @@ import (
 
 const constructDNS = `"dns":{
 	"servers":[
-		{"type":"local","tag":"dns-local","detour":"direct"},
-		{"type":"https","tag":"dns-direct","server":"223.5.5.5","path":"/dns-query","domain_resolver":{"server":"dns-local"},"detour":"direct"},
+		{"type":"local","tag":"dns-local"},
+		{"type":"https","tag":"dns-direct","server":"223.5.5.5","path":"/dns-query","domain_resolver":{"server":"dns-local"}},
 		{"type":"https","tag":"dns-remote","server":"8.8.8.8","path":"/dns-query","domain_resolver":{"server":"dns-direct"}}
 	],
 	"rules":[
@@ -120,8 +120,8 @@ func TestConstructDHCPDNSConfig(t *testing.T) {
 	config := strings.Replace(fullConfig(
 		`{"type":"socks","tag":"proxy","server":"203.0.113.10","server_port":1080}`,
 		"",
-	), `{"type":"https","tag":"dns-direct","server":"223.5.5.5","path":"/dns-query","domain_resolver":{"server":"dns-local"},"detour":"direct"}`,
-		`{"type":"dhcp","tag":"dns-direct","detour":"direct"}`, 1)
+	), `{"type":"https","tag":"dns-direct","server":"223.5.5.5","path":"/dns-query","domain_resolver":{"server":"dns-local"}}`,
+		`{"type":"dhcp","tag":"dns-direct"}`, 1)
 	construct(t, "dhcp dns", config)
 }
 

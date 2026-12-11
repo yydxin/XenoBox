@@ -1,5 +1,11 @@
 # 更新记录
 
+## 0.2.30
+
+- 修复 0.2.29 仍开不了 VPN（「核心服务异常」）：dns-local / dns-direct 两个 DNS 服务器带着 detour: direct，sing-box 1.14 在 DNS transport 启动阶段拒绝 detour 到空 direct 出站，核心启动直接失败。已去掉这两个 detour（空 detour 本来就是直连拨号，语义不变）。
+- 运行日志改进：服务失败时记录脱敏后的完整错误信息与 cause 链（服务器地址、UUID、长令牌会被抹掉），不再只剩一个异常类名。
+- 防回归：新增完整配置的内核启动测试（box.Start，含平台接口 OpenTun 回调），构造测试测不出的启动阶段拒绝也能拦住。
+
 ## 0.2.29
 
 - 修复 0.2.28 VPN 无法开启：tun 入站仍在输出 sing-box 1.12 已移除的 inet4_address/inet6_address 字段，新内核拒绝整份配置（「配置格式有误」）。已改用合并的 address 字段。
