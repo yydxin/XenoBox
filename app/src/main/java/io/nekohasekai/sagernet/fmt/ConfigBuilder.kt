@@ -24,7 +24,7 @@ import io.nekohasekai.sagernet.fmt.tuic.buildSingBoxOutboundTuicBean
 import io.nekohasekai.sagernet.fmt.v2ray.StandardV2RayBean
 import io.nekohasekai.sagernet.fmt.v2ray.buildSingBoxOutboundStandardV2RayBean
 import io.nekohasekai.sagernet.fmt.wireguard.WireGuardBean
-import io.nekohasekai.sagernet.fmt.wireguard.buildSingBoxOutboundWireguardBean
+import io.nekohasekai.sagernet.fmt.wireguard.buildSingBoxEndpointWireguardBean
 import io.nekohasekai.sagernet.ktx.isIpAddress
 import io.nekohasekai.sagernet.ktx.mkPort
 import io.nekohasekai.sagernet.utils.PackageCache
@@ -288,24 +288,25 @@ fun buildConfig(
                     TunImplementation.SYSTEM -> "system"
                     else -> "mixed"
                 }
-                endpoint_independent_nat = true
                 mtu = DataStore.mtu
                 // sing-box 1.14 removed the inbound sniff/domain_strategy
                 // fields; they are emitted as route rule actions below
-                // (see the built-in rules section).
-                when (ipv6Mode) {
-                    IPv6Mode.DISABLE -> {
-                        inet4_address = listOf(VpnService.PRIVATE_VLAN4_CLIENT + "/28")
-                    }
+                // (see the built-in rules section). The legacy
+                // inet4_address/inet6_address and endpoint_independent_nat
+                // fields were also removed (1.12+); the merged address list
+                // replaces them, and endpoint-independent NAT is the
+                // default UDP mapping/filtering behaviour now.
+                address = when (ipv6Mode) {
+                    IPv6Mode.DISABLE ->
+                        listOf(VpnService.PRIVATE_VLAN4_CLIENT + "/28")
 
-                    IPv6Mode.ONLY -> {
-                        inet6_address = listOf(VpnService.PRIVATE_VLAN6_CLIENT + "/126")
-                    }
+                    IPv6Mode.ONLY ->
+                        listOf(VpnService.PRIVATE_VLAN6_CLIENT + "/126")
 
-                    else -> {
-                        inet4_address = listOf(VpnService.PRIVATE_VLAN4_CLIENT + "/28")
-                        inet6_address = listOf(VpnService.PRIVATE_VLAN6_CLIENT + "/126")
-                    }
+                    else -> listOf(
+                        VpnService.PRIVATE_VLAN4_CLIENT + "/28",
+                        VpnService.PRIVATE_VLAN6_CLIENT + "/126"
+                    )
                 }
             })
             inbounds.add(Inbound_MixedOptions().apply {
@@ -325,6 +326,10 @@ fun buildConfig(
             rules = mutableListOf()
             rule_set = mutableListOf()
         }
+
+        // WireGuard lives in the top-level endpoints list since
+        // sing-box 1.13; collected here and attached at the end.
+        val endpointOptions = mutableListOf<SingBoxOption>()
 
         // returns outbound tag
         fun buildChain(
@@ -440,7 +445,7 @@ fun buildConfig(
                             buildSingBoxOutboundShadowsocksBean(bean)
 
                         is WireGuardBean ->
-                            buildSingBoxOutboundWireguardBean(bean)
+                            buildSingBoxEndpointWireguardBean(bean)
 
                         is SSHBean ->
                             buildSingBoxOutboundSSHBean(bean)
@@ -535,7 +540,13 @@ fun buildConfig(
                     }
                 }
 
-                outbounds.add(currentOutbound)
+                if (bean is WireGuardBean && !proxyEntity.needExternal()) {
+                    // Endpoint, not an outbound; referenced by tag from
+                    // route.final / rules / selector / detour.
+                    endpointOptions.add(currentOutbound)
+                } else {
+                    outbounds.add(currentOutbound)
+                }
                 chainOutbounds.add(currentOutbound)
                 pastOutbound = currentOutbound
                 pastEntity = proxyEntity
@@ -565,6 +576,14 @@ fun buildConfig(
         extraProxies.forEach { (key, p) ->
             buildChain(key, p)?.let { tag -> tagMap[key] = tag }
         }
+
+        if (endpointOptions.isNotEmpty()) {
+            endpoints = endpointOptions
+        }
+        // Explicit final so a WireGuard endpoint tagged "proxy" (or a
+        // selector containing endpoints) is the default route target;
+        // without it the kernel would fall back to the first outbound.
+        route.final_ = TAG_PROXY
 
         // apply user rules
         for (rule in extraRules) {
@@ -665,7 +684,9 @@ fun buildConfig(
                         userDNSRuleList += makeDnsRuleObj().apply {
                             action = "predefined"
                             rcode = "NOERROR"
-                            disable_cache = true
+                            // No disable_cache here: the fork's
+                            // DNSRouteActionPredefined has no such field
+                            // and rejects it as unknown.
                         }
                     }
                 }

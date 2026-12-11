@@ -1,5 +1,13 @@
 # 更新记录
 
+## 0.2.29
+
+- 修复 0.2.28 VPN 无法开启：tun 入站仍在输出 sing-box 1.12 已移除的 inet4_address/inet6_address 字段，新内核拒绝整份配置（「配置格式有误」）。已改用合并的 address 字段。
+- WireGuard 适配新内核：1.13 起 WireGuard 只能作为 endpoint，旧的 wireguard 出站写法会被拒绝；已改为顶层 endpoints 生成，单节点、链式与选择器模式均可使用。
+- 修复拦截（屏蔽）规则开启时配置被拒：DNS predefined 规则多带了内核不存在的 disable_cache 字段，已移除。
+- 修复自定义 DNS 使用 dhcp:// 时配置被拒：内核未注册 dhcp DNS transport，已补注册（并一并注册 mdns）。
+- 防回归：新增完整配置的内核构造测试（box.New），覆盖默认 VPN 配置、拦截规则与全部协议，旧的仅反序列化校验测不出这类拒绝。
+
 ## 0.2.28
 
 - 内核升级：sing-box 内核从 1.12 世代升至 1.14（MatsuriDayo fork 1.14.x），配置格式同步迁移（DNS 改为类型化服务器、入站嗅探改为路由规则动作），旧订阅与节点数据无缝兼容。
