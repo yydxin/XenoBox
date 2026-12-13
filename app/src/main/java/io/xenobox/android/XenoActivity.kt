@@ -138,6 +138,7 @@ class XenoActivity : ComponentActivity() {
         permissionPending = savedInstanceState?.getBoolean("vpn_permission_pending") == true
         val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         applyEdgeToEdge(dark)
+        requestHighestRefreshRate()
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             XenoApp(
@@ -156,6 +157,21 @@ class XenoActivity : ComponentActivity() {
                 openSystemPermissions = ::openSystemPermissions,
                 onBarsChanged = ::applyEdgeToEdge,
             )
+        }
+    }
+
+    /**
+     * Ask for the panel's highest refresh rate (90/120/144 Hz) instead of
+     * letting the system park the app at 60 Hz; glass animations and page
+     * transitions are frame-budget bound on high-refresh screens.
+     */
+    private fun requestHighestRefreshRate() {
+        val display = if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+        val best = display?.supportedModes?.maxByOrNull { it.refreshRate } ?: return
+        if (best.refreshRate <= 60f) return
+        window.attributes = window.attributes.apply {
+            preferredRefreshRate = best.refreshRate
+            if (Build.VERSION.SDK_INT >= 23) preferredDisplayModeId = best.modeId
         }
     }
 

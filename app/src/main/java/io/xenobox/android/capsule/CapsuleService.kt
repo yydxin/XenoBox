@@ -140,7 +140,7 @@ class CapsuleService : Service() {
                         .coerceAtLeast(0L).takeIf { status.connectedAt != 0L } ?: 0L
                     val duration = String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
                     val text = if (status.connectedAt == 0L) status.label
-                    else "${status.label}  ·  ↑ ${formatRate(status.uploadRate)}  ↓ ${formatRate(status.downloadRate)}  ·  $duration"
+                    else "${status.label}  ·  ↑ ${formatRate(components.network.rates.value.upload)}  ↓ ${formatRate(components.network.rates.value.download)}  ·  $duration"
                     if (!android.text.TextUtils.equals(view.text, text)) view.text = text
                     if (status.connectedAt == 0L) break
                     delay(1000)

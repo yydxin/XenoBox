@@ -170,7 +170,7 @@ private fun SettingRow(setting: Setting, write: suspend (String) -> Boolean) {
         val summary = setting.entries.find { it.second == current }?.first ?: current.takeUnless {
             it.isBlank() || setting.key == "globalCustomConfig"
         }
-        ActionRow(setting.title, summary, 1f) { edit = true }
+        ActionRow(setting.title, summary, 1f, sampling = false) { edit = true }
     }
     if (edit) AlertDialog(
         onDismissRequest = { edit = false }, shape = ContinuousCorners(24.dp), title = { Text(setting.title) },
@@ -207,7 +207,7 @@ internal fun GroupSettings(model: XenoViewModel, opacity: Float) {
     var target by remember { mutableStateOf<ConfigurationGroup?>(null) }
     var deletion by remember { mutableStateOf<ConfigurationGroup?>(null) }
     ActionRow("新建分组", "支持本地分组及订阅分组", opacity) { target = null; editor = true }
-    for (group in groups) Panel(opacity) {
+    for (group in groups) RowPanel(opacity) {
         Text(group.name, style = MaterialTheme.typography.titleMedium)
         Supporting("${group.nodes.size} 个配置 · ${if (group.quota == null) "本地分组" else "订阅分组"}")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -317,7 +317,7 @@ internal fun RuleSettings(model: XenoViewModel, opacity: Float, assets: () -> Un
     ActionRow("添加路由规则", null, opacity) { editor = RuleEntity(enabled = true) }
     ActionRow("恢复默认路由规则", "替换现有路由规则", opacity) { reset = true }
     rules.forEachIndexed { index, rule ->
-        Panel(opacity) {
+        RowPanel(opacity) {
             SettingSwitch(rule.displayName(), rule.mkSummary().takeIf { it.isNotBlank() }, rule.enabled) {
                 update { ProfileManager.updateRule(rule.copy(enabled = it)) }
             }
@@ -413,7 +413,7 @@ internal fun NodeSettings(model: XenoViewModel, opacity: Float) {
     val group = groups.firstOrNull { it.id == groupId }
     if (group == null) {
         groups.forEach { item ->
-            ActionRow(item.name, "${item.nodes.size} 个配置", opacity) { groupId = item.id }
+            ActionRow(item.name, "${item.nodes.size} 个配置", opacity, sampling = false) { groupId = item.id }
         }
     } else {
         ActionRow(group.name, "返回分组列表", opacity) { groupId = null; query = "" }
@@ -421,7 +421,7 @@ internal fun NodeSettings(model: XenoViewModel, opacity: Float) {
         val matches = group.nodes.filter { it.name.contains(query, ignoreCase = true) }
         if (matches.isEmpty()) Supporting("没有匹配的配置。")
         matches.take(40).forEach { node ->
-            ActionRow(node.name, node.type, opacity) {
+            ActionRow(node.name, node.type, opacity, sampling = false) {
                 if (loading) return@ActionRow
                 if (status.state.started && node.id == selected) {
                     model.notify("请先断开当前连接，再编辑正在使用的节点。")

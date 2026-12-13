@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -229,6 +230,7 @@ internal fun AppsPage(
                 }
                 LazyColumn(
                     Modifier.weight(.57f).fillMaxHeight(),
+                    state = rememberLazyListState(),
                     contentPadding = PaddingValues(top = padding.calculateTopPadding() + 10.dp, bottom = padding.calculateBottomPadding() + 10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
@@ -239,6 +241,7 @@ internal fun AppsPage(
         } else {
             LazyColumn(
                 Modifier.fillMaxSize().testTag("smart-app-layout-single"),
+                state = rememberLazyListState(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 10.dp,
                     bottom = padding.calculateBottomPadding() + 10.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),

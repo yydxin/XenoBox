@@ -25,7 +25,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -76,6 +77,7 @@ import io.xenobox.android.CrashReportDialog
 import io.xenobox.android.Latency
 import io.xenobox.android.data.*
 import java.text.NumberFormat
+import kotlinx.coroutines.flow.StateFlow
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -114,13 +116,12 @@ fun XenoApp(
     val hideLabels by model.v2Preferences.hideNavigationLabels.collectAsStateWithLifecycle(false)
     val stunAddress by model.v2Preferences.stunAddress.collectAsStateWithLifecycle("")
     val manualColor by model.v2Preferences.manualColor.collectAsStateWithLifecycle(null)
-    val status by model.network.status.collectAsStateWithLifecycle()
-    val groups by model.groups.collectAsStateWithLifecycle()
-    val selected by model.selected.collectAsStateWithLifecycle()
-    val usage by model.usage.collectAsStateWithLifecycle()
-    val device by model.device.collectAsStateWithLifecycle()
+    // Deliberately NOT collected here: connection status, groups, usage,
+    // device network and latency change while connected (usage/device poll
+    // every 5 s). Collecting them at the root recomposed the entire tree —
+    // NavHost, chrome and every glass surface — on each tick. Each
+    // destination below collects only what it shows.
     val message by model.message.collectAsStateWithLifecycle()
-    val latency by model.latency.collectAsStateWithLifecycle()
     val pendingImport by model.pendingImport.collectAsStateWithLifecycle()
     val sharedMedia by model.sharedMedia.collectAsStateWithLifecycle()
     val openConfigs by model.openConfigs.collectAsStateWithLifecycle()
@@ -200,11 +201,17 @@ fun XenoApp(
         val wall = blur[BlurTarget.Wallpaper]
         val wallpaperBlur = blur.enabled && wall.enabled && limit > 0.dp
         val wallpaperPrefs = prefs.copy(blur = wall.strength ?: prefs.blur)
-        var scrolled by remember(route) { mutableFloatStateOf(0f) }
+        // Only the past-threshold boolean is snapshot state. Keeping the raw
+        // scroll offset in state recomposed the whole tree on every scroll
+        // frame, glass sampling included — a direct scroll-jank source.
+        var scrolled by remember(route) { mutableStateOf(false) }
         val scroll = remember(route) {
             object : NestedScrollConnection {
+                private var offset = 0f
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                    scrolled = (scrolled - consumed.y).coerceIn(0f, 120f)
+                    offset = (offset - consumed.y).coerceIn(0f, 120f)
+                    val past = offset > 4f
+                    if (past != scrolled) scrolled = past
                     return Offset.Zero
                 }
             }
@@ -240,17 +247,24 @@ fun XenoApp(
                                     popExitTransition = { fadeOut(tween(200)) + slideOutHorizontally(tween(260)) { it.coerceAtMost(standardPageWidthPx) / 14 } },
                                 ) {
                                     composable(Tab.Home.name) {
+                                        val status by model.network.status.collectAsStateWithLifecycle()
+                                        val groups by model.groups.collectAsStateWithLifecycle()
+                                        val selected by model.selected.collectAsStateWithLifecycle()
+                                        val usage by model.usage.collectAsStateWithLifecycle()
+                                        val device by model.device.collectAsStateWithLifecycle()
+                                        val latency by model.latency.collectAsStateWithLifecycle()
                                         NarrowPage {
                                             ScrollPage {
                                                 HomePage(status, groups.firstOrNull { g -> g.nodes.any { it.id == selected } },
                                                     selected, usage, device, latency, opacity, toggleConnection,
-                                                    model::testConnection, { switchTab(Tab.Config) }, { open(Detail.Apps) }, { open(Detail.Logs) })
+                                                    model::testConnection, { switchTab(Tab.Config) }, { open(Detail.Apps) }, { open(Detail.Logs) },
+                                                    model.network.rates)
                                             }
                                         }
                                     }
                                     composable(Tab.Config.name) {
                                         NarrowPage {
-                                            ConfigurationPage(model, status, opacity, scanQr, importFile, exportFile, configMenu)
+                                            ConfigurationPage(model, opacity, scanQr, importFile, exportFile, configMenu)
                                         }
                                     }
                                     composable(Tab.Tools.name) {
@@ -268,6 +282,7 @@ fun XenoApp(
                                         }
                                     }
                                     composable(Detail.Apps.name) {
+                                        val status by model.network.status.collectAsStateWithLifecycle()
                                         CompositionLocalProvider(LocalDestinationVisibility provides this) {
                                             val container = Modifier.fillMaxSize().destinationBounds(Detail.Apps.name, ContinuousCorners(26.dp))
                                             AppsPage(model, status.state.connected, container, opacity) { packageName ->
@@ -279,6 +294,7 @@ fun XenoApp(
                                         "${Detail.AppDetails.name}/{packageName}",
                                         arguments = listOf(navArgument("packageName") { type = NavType.StringType }),
                                     ) { appEntry ->
+                                        val status by model.network.status.collectAsStateWithLifecycle()
                                         NarrowPage {
                                             AppDetailsPage(model, appEntry.arguments?.getString("packageName").orEmpty(),
                                                 status.state.connected, opacity)
@@ -286,6 +302,11 @@ fun XenoApp(
                                     }
                                     Detail.entries.filter { it != Detail.Apps && it != Detail.AppDetails }.forEach { screen ->
                                         composable(screen.name) {
+                                            val status by model.network.status.collectAsStateWithLifecycle()
+                                            val device by model.device.collectAsStateWithLifecycle()
+                                            val latency by model.latency.collectAsStateWithLifecycle()
+                                            val usage by model.usage.collectAsStateWithLifecycle()
+                                            val groups by model.groups.collectAsStateWithLifecycle()
                                             CompositionLocalProvider(LocalDestinationVisibility provides this) {
                                                 val container = Modifier.destinationBounds(screen.name, ContinuousCorners(26.dp))
                                                 NarrowPage(modifier = container, maxWidth = 720.dp) {
@@ -334,7 +355,7 @@ fun XenoApp(
                                                             Detail.Data -> {
                                                                 ActionRow("本地备份", "导出或恢复配置、规则及网络设置", opacity) { open(Detail.Backup) }
                                                                 ActionRow("活动连接", "读取本机 Clash API 的连接快照", opacity) { open(Detail.Connections) }
-                                                                StatsPage(status, usage, { model.clearHistory() }, opacity)
+                                                                StatsPage(status, usage, { model.clearHistory() }, opacity, model.network.rates)
                                                             }
                                                             Detail.Backup -> BackupPage(model, opacity)
                                                             Detail.Connections -> ActiveConnectionsPage(status, opacity)
@@ -362,7 +383,7 @@ fun XenoApp(
                 title = title, brand = detail == null && tab == Tab.Home,
                 back = if (detail != null) ({ nav.popBackStack(); Unit }) else null,
                 configuration = detail == null && tab == Tab.Config,
-                configMenu = configMenu, switchTheme = switchTheme, scrolled = scrolled > 4f,
+                configMenu = configMenu, switchTheme = switchTheme, scrolled = scrolled,
                 backdrop = blurEnvironment.copy(source = chromeSource), modifier = Modifier.align(Alignment.TopCenter),
                 maxContentWidth = if (detail == Detail.Apps) AppManagementWidth else 460.dp,
             )
@@ -399,8 +420,11 @@ private fun NarrowPage(
 
 @Composable
 internal fun ScrollPage(content: @Composable ColumnScope.() -> Unit) {
+    // Saveable so tab switches (NavHost saveState/restoreState) keep the
+    // scroll position instead of recreating the page at the top.
+    val scrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
+        Modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = 16.dp)
             .padding(LocalPagePadding.current).padding(vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
@@ -444,6 +468,35 @@ internal fun Panel(
     }
 }
 
+/**
+ * List-row surface: translucent solid fill, zero backdrop sampling.
+ * Rows repeat (node list, settings rows, rule/group lists), and in the
+ * glass styles every [Panel] row was a full liquid-glass sampling surface
+ * re-blurring/refracting the wallpaper each frame while scrolling. The
+ * sampled source is only the (already blurred) wallpaper, so a translucent
+ * solid over it reads almost identically at no sampling cost. Big cards
+ * keep real glass/frosted via [Panel]; chrome and menus keep theirs.
+ */
+@Composable
+internal fun RowPanel(
+    opacity: Float,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = ContinuousCorners(28.dp)
+    val colors = MaterialTheme.colorScheme
+    val alpha = if (LocalUiStyle.current.isGlass) opacity.coerceAtMost(.86f) else opacity
+    Surface(
+        modifier.fillMaxWidth(),
+        shape = shape,
+        color = colors.surface.copy(alpha = alpha),
+        contentColor = colors.onSurface,
+        border = if (alpha < 1f) BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .35f)) else null,
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
 @Composable
 internal fun Supporting(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -454,6 +507,7 @@ private fun HomePage(
     status: ConnectionStatus, group: ConfigurationGroup?, selected: Long, usage: UsageSummary?,
     device: DeviceNetwork, latency: Latency, opacity: Float, toggle: () -> Unit,
     test: () -> Unit, configure: () -> Unit, manageApps: () -> Unit, logs: () -> Unit,
+    rates: StateFlow<TrafficRates>,
 ) {
     val colors = MaterialTheme.colorScheme
     Panel(opacity) {
@@ -501,16 +555,7 @@ private fun HomePage(
             testContent()
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Panel(opacity, Modifier.weight(1f)) {
-            Supporting("↓ 下载速率")
-            AnimatedContent(rate(status.downloadRate, status), label = "下载速率") { Text(it, style = MaterialTheme.typography.titleLarge) }
-        }
-        Panel(opacity, Modifier.weight(1f)) {
-            Supporting("↑ 上传速率")
-            AnimatedContent(rate(status.uploadRate, status), label = "上传速率") { Text(it, style = MaterialTheme.typography.titleLarge) }
-        }
-    }
+    RatePanels(rates, status.state.connected, opacity)
     val profile = group?.nodes?.firstOrNull { it.id == selected }
     ActionRow("当前配置", if (profile == null) "尚未选择配置" else "${group?.name.orEmpty()} · ${profile.name}", opacity, action = configure)
     ActionRow("智能应用管理", "应用识别与网络状态", opacity, action = manageApps)
@@ -521,6 +566,30 @@ private fun HomePage(
     }
 }
 
+/**
+ * The only place collecting the 1-2 s traffic-rate flow on the home page,
+ * so a rate tick recomposes these two small readouts instead of the whole
+ * page (and its glass surfaces).
+ */
+@Composable
+private fun RatePanels(rates: StateFlow<TrafficRates>, connected: Boolean, opacity: Float) {
+    val current by rates.collectAsStateWithLifecycle()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Panel(opacity, Modifier.weight(1f)) {
+            Supporting("↓ 下载速率")
+            AnimatedContent(if (connected) formatRate(current.download) else "—", label = "下载速率") {
+                Text(it, style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        Panel(opacity, Modifier.weight(1f)) {
+            Supporting("↑ 上传速率")
+            AnimatedContent(if (connected) formatRate(current.upload) else "—", label = "上传速率") {
+                Text(it, style = MaterialTheme.typography.titleLarge)
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ActionRow(
     title: String,
@@ -528,6 +597,9 @@ internal fun ActionRow(
     opacity: Float,
     icon: Int? = null,
     sharedRoute: String? = null,
+    // List rows pass false: translucent solid, zero backdrop sampling
+    // (see RowPanel). Standalone cards keep real glass/frosted.
+    sampling: Boolean = true,
     action: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -545,19 +617,25 @@ internal fun ActionRow(
             Text("›", style = MaterialTheme.typography.headlineSmall)
         }
     }
-    if (LocalUiStyle.current.isGlass) {
+    if (sampling && LocalUiStyle.current.isGlass) {
         io.github.neoruaa.glasmio.glass.GlassSurface(
             Modifier.fillMaxWidth().destinationBounds(sharedRoute, shape).glassElastic(),
             shape = shape, onClick = action, contentAlignment = Alignment.TopStart,
         ) { rowContent() }
         return
     }
+    val alpha = if (LocalUiStyle.current.isGlass) opacity.coerceAtMost(.86f) else opacity
     Surface(
         modifier = Modifier.fillMaxWidth().destinationBounds(sharedRoute, shape).clip(shape)
-            .frostedSurface(LocalBackdrop.current, LocalCardBlurTarget.current, colors.background, colors.surface, opacity),
-        color = Color.Transparent,
+            .then(
+                if (sampling) Modifier.frostedSurface(
+                    LocalBackdrop.current, LocalCardBlurTarget.current, colors.background, colors.surface, opacity,
+                ) else Modifier
+            ),
+        color = if (sampling) Color.Transparent else colors.surface.copy(alpha = alpha),
         shape = shape,
         contentColor = colors.onSurface,
+        border = if (!sampling && alpha < 1f) BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .35f)) else null,
         onClick = action,
     ) { rowContent() }
 }
@@ -577,11 +655,16 @@ private fun MetricPair(a: String, b: String, av: String, bv: String) {
 }
 
 @Composable
-private fun StatsPage(status: ConnectionStatus, usage: UsageSummary?, clear: () -> Unit, opacity: Float) {
+private fun StatsPage(status: ConnectionStatus, usage: UsageSummary?, clear: () -> Unit, opacity: Float, rates: StateFlow<TrafficRates>) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     Panel(opacity) {
         Text("实时速率", style = MaterialTheme.typography.titleMedium)
-        MetricPair("上传", "下载", rate(status.uploadRate, status), rate(status.downloadRate, status))
+        val current by rates.collectAsStateWithLifecycle()
+        MetricPair(
+            "上传", "下载",
+            if (status.state.connected) formatRate(current.upload) else "—",
+            if (status.state.connected) formatRate(current.download) else "—",
+        )
         Supporting("来源为 sing-box 核心标签计数，范围为核心报告的代理流量。")
     }
     Panel(opacity) {
@@ -687,8 +770,6 @@ private fun SettingsPage(open: (Detail) -> Unit, openLink: (String) -> Unit, opa
         },
     ), opacity)
 }
-
-private fun rate(value: Long, status: ConnectionStatus) = if (status.state.connected) formatRate(value) else "—"
 
 fun formatRate(value: Long): String = "${formatBytes(value)}/s"
 

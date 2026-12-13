@@ -88,9 +88,12 @@ internal enum class ConfigMenu { Add, More, Search, Manual, Order, Group, Share,
 
 @Composable
 internal fun ConfigurationPage(
-    model: XenoViewModel, status: ConnectionStatus, opacity: Float, scanQr: () -> Unit,
+    model: XenoViewModel, opacity: Float, scanQr: () -> Unit,
     importFile: () -> Unit, exportFile: (ConfigExport) -> Unit, topMenu: MutableState<ConfigMenu?>,
 ) {
+    // Collected here, not at the app root: status changes must not
+    // recompose the whole UI tree.
+    val status by model.network.status.collectAsStateWithLifecycle()
     val groups by model.groups.collectAsStateWithLifecycle()
     val groupId by model.group.collectAsStateWithLifecycle()
     val selected by model.selected.collectAsStateWithLifecycle()
@@ -256,29 +259,19 @@ internal fun ConfigurationPage(
                             }
                         }
                     }
-                    if (LocalUiStyle.current.isGlass) {
-                        io.github.neoruaa.glasmio.glass.GlassSurface(
-                            Modifier.animateItem(), shape = chipShape,
-                            onClick = { model.selectGroup(item.id) },
-                            contentAlignment = Alignment.TopStart,
-                        ) {
-                            if (active) Box(Modifier.matchParentSize()
-                                .background(colors.primary.copy(alpha = .88f), chipShape))
-                            chipLabel(if (active) colors.onPrimary else colors.onSurface)
-                        }
-                    } else if (active) {
-                        Surface(onClick = { model.selectGroup(item.id) }, modifier = Modifier.animateItem(),
-                            shape = chipShape, color = colors.primary, contentColor = colors.onPrimary) {
-                            chipLabel(colors.onPrimary)
-                        }
-                    } else {
-                        Surface(onClick = { model.selectGroup(item.id) },
-                            modifier = Modifier.animateItem().clip(chipShape)
-                                .frostedSurface(LocalBackdrop.current, LocalCardBlurTarget.current,
-                                    colors.background, colors.surface, opacity),
-                            shape = chipShape, color = Color.Transparent, contentColor = colors.onSurface) {
-                            chipLabel(colors.onSurface)
-                        }
+                    // Chips are list rows: translucent solid, zero backdrop
+                    // sampling (each chip was a glass/frosted surface).
+                    val chipAlpha = if (LocalUiStyle.current.isGlass) opacity.coerceAtMost(.86f) else opacity
+                    Surface(
+                        onClick = { model.selectGroup(item.id) }, modifier = Modifier.animateItem(),
+                        shape = chipShape,
+                        color = if (active) colors.primary else colors.surface.copy(alpha = chipAlpha),
+                        contentColor = if (active) colors.onPrimary else colors.onSurface,
+                        border = if (!active && chipAlpha < 1f) {
+                            BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .35f))
+                        } else null,
+                    ) {
+                        chipLabel(if (active) colors.onPrimary else colors.onSurface)
                     }
                 }
             }
@@ -327,7 +320,8 @@ internal fun ConfigurationPage(
                 if (nodes.isEmpty()) Supporting(if (query.isBlank()) "当前分组暂无配置" else "没有匹配的配置")
             }
             items(nodes, key = { it.id }) { node ->
-                Panel(opacity, Modifier.animateItem()) {
+                // Node rows: translucent solid, zero sampling (see RowPanel).
+                RowPanel(opacity, Modifier.animateItem()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f).heightIn(min = 48.dp).selectable(node.id == selected,
                             enabled = !status.state.started || status.state.connected, role = Role.RadioButton, onClick = { model.selectProfile(node.id) }),

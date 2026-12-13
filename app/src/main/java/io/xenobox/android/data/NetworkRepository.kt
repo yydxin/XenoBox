@@ -44,6 +44,14 @@ data class ConnectionStatus(
 
 data class DeviceNetwork(val online: Boolean, val label: String)
 
+/**
+ * Live traffic rates, kept in their own flow: they tick every 1-2 s while
+ * connected, and folding them into [ConnectionStatus] made every tick
+ * recompose every collector of the status (the whole UI tree, glass
+ * surfaces included). Only the rate readouts collect this.
+ */
+data class TrafficRates(val upload: Long = 0L, val download: Long = 0L)
+
 class NetworkRepository(private val context: Context) : SagerConnection.Callback {
 
     private companion object {
@@ -52,6 +60,8 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
 
     private val mutable = MutableStateFlow(ConnectionStatus())
     val status = mutable.asStateFlow()
+    private val mutableRates = MutableStateFlow(TrafficRates())
+    val rates = mutableRates.asStateFlow()
     private var connection = SagerConnection(SagerConnection.CONNECTION_ID_XENO)
     private val consumers = mutableSetOf<Any>()
     private var mode: String? = null
@@ -90,6 +100,7 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
         if (consumers.isNotEmpty() || mode == null) return
         connection.disconnect(context)
         mode = null
+        mutableRates.value = TrafficRates()
         completeCommand()
         mutable.value = ConnectionStatus(
             issue = mutable.value.issue,
@@ -174,6 +185,7 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
         val issueDetail = classified?.second ?: previous.issueDetail.takeIf { retainIssue }
         val issueAt = if (classified != null) System.currentTimeMillis() else previous.issueAt.takeIf { retainIssue }
         val source = if (classified != null) "网络服务" else previous.issueSource.takeIf { retainIssue }
+        if (!state.connected) mutableRates.value = TrafficRates()
         mutable.value = if (state.connected) {
             previous.copy(
                 state = state, profile = profileName, connectedAt = connectedAt(),
@@ -225,9 +237,8 @@ class NetworkRepository(private val context: Context) : SagerConnection.Callback
     }
 
     override fun cbSpeedUpdate(stats: SpeedDisplayData) {
-        val previous = mutable.value
-        if (!previous.state.connected) return
-        mutable.value = previous.copy(uploadRate = stats.txRateProxy, downloadRate = stats.rxRateProxy)
+        if (!mutable.value.state.connected) return
+        mutableRates.value = TrafficRates(stats.txRateProxy, stats.rxRateProxy)
     }
 
     private fun connectedAt(): Long = try {

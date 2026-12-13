@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -139,9 +140,14 @@ internal fun SettingsGroup(title: String, items: List<SettingsItem>, opacity: Fl
             val pressed by interactions.collectIsPressedAsState()
             val scale by animateFloatAsState(if (pressed) .89f else 1f,
                 spring(dampingRatio = .66f, stiffness = 490f), label = "设置项按压")
-            Surface(shape = shape, color = Color.Transparent, contentColor = colors.onSurface,
-                modifier = Modifier.fillMaxWidth().destinationBounds(item.sharedRoute, shape).clip(shape)
-                    .frostedSurface(LocalBackdrop.current, BlurTarget.Settings, colors.background, colors.surfaceContainer, opacity)) {
+            // Settings rows are list rows: translucent solid, zero backdrop
+            // sampling. This page alone had ~20 frosted surfaces composed
+            // (ScrollPage is a plain Column, off-screen rows included).
+            // Miuix/Glasmio groups above already share one surface per group.
+            Surface(shape = shape, color = colors.surfaceContainer.copy(alpha = opacity),
+                contentColor = colors.onSurface,
+                border = if (opacity < 1f) BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .35f)) else null,
+                modifier = Modifier.fillMaxWidth().destinationBounds(item.sharedRoute, shape).clip(shape)) {
                 Row(
                     Modifier.clip(shape).clickable(interactions, ripple(), onClick = item.action)
                         .heightIn(min = 50.dp).padding(horizontal = 14.dp, vertical = 8.dp),
